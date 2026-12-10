@@ -74,7 +74,7 @@ namespace SupraNova.CozyBeach.EditorTools
             foreach (var r in rocks)
             {
                 float gy = SandHeight(r.x, r.y);
-                string[] dark = { "4A403A", "544840", "3F3733", "5C5047" };
+                string[] dark = { "6E655E", "625A54", "776C63", "5A524D" };
                 FacetRock(propsRoot, new Vector3(r.x, gy - r.z * 0.1f, r.y), r.z, dark[rng.Next(dark.Length)]);
                 float rr = r.z * 0.42f, top = r.z * 0.32f;
                 int ci = Mathf.RoundToInt((r.x - TX0) / cell), cj = Mathf.RoundToInt((r.y - TZ0) / cell), span = Mathf.CeilToInt(rr / cell) + 1;
@@ -148,7 +148,7 @@ namespace SupraNova.CozyBeach.EditorTools
             // ---- the simulated sand + water
             var sandMat = GetOrCreateMat("V7_FluidSand", sandShader);
             var waterMat = GetOrCreateMat("V7_FluidWater", waterShader);
-            sandMat.SetColor("_SideColor", Hex("AD8684")); sandMat.SetFloat("_Brightness", 1.15f);
+            sandMat.SetColor("_SideColor", Hex("AD8684")); sandMat.SetFloat("_Brightness", 1.36f);
             // materials persist between builds, so always push the tuned values (shader defaults only apply on creation)
             sandMat.SetFloat("_Wrap", 0.4f); sandMat.SetFloat("_Speckle", 0.55f); sandMat.SetFloat("_SpeckleScale", 9f);
             sandMat.SetFloat("_Ripple", 0.6f); sandMat.SetFloat("_WetGloss", 0.45f); sandMat.SetFloat("_Caustics", 0.45f);

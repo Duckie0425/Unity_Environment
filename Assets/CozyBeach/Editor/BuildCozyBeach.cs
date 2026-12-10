@@ -19,7 +19,7 @@ namespace SupraNova.CozyBeach.EditorTools
     [InitializeOnLoad]
     public static partial class BuildCozyBeach
     {
-        const string Version = "version=6.13-calib";
+        const string Version = "version=6.14-match";
         const string Root = "Assets/CozyBeach";
         const string BeachScenePath = Root + "/CozyBeach.unity";
         const string IslandScenePath = Root + "/CozyIsland.unity";
@@ -28,7 +28,7 @@ namespace SupraNova.CozyBeach.EditorTools
         const string MatDir = Root + "/Materials";
         const string MeshDir = Root + "/Meshes";
         const string ShaderDir = Root + "/Shaders";
-        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.13-calib";
+        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.14-match";
 
         static float TX0 = -21f, TX1 = 21f, TZ0 = -12f, TZ1 = 12f;
         static int NX = 126, NZ = 72;
@@ -1293,6 +1293,16 @@ namespace SupraNova.CozyBeach.EditorTools
                 sd.shallowAlpha = 0.12f; sd.deepAlpha = 0.8f; sd.deepDepth = 1.5f;
                 sd.exposure = 0.12f; sd.contrast = 8f; sd.saturation = 6f;
                 sd.notes += " [sd4] Brighter overall, vivid blue deep water, turquoise shelf.";
+                EditorUtility.SetDirty(sd);
+            }
+            if (sd != null && !sd.notes.Contains("[sd5]"))
+            {
+                // [sd5]: per-class colour match of render 6.13 vs the Sandcastle screenshot (linear-space ratios):
+                // main water teal-blue H193 (#1A677E) instead of royal blue, opaque turquoise shelf (#68AC9E)
+                sd.waterShallow = SeedHex("7FD3C4"); sd.waterMid = SeedHex("1EC7DE"); sd.waterDeep = SeedHex("09688F");
+                sd.shallowAlpha = 0.28f; sd.deepAlpha = 0.82f; sd.deepDepth = 1.6f;
+                sd.exposure = 0.2f;
+                sd.notes += " [sd5] Measured class match: teal-blue water, turquoise shelf, brighter sand.";
                 EditorUtility.SetDirty(sd);
             }
             // one-time retune of the starter look toward Reference/starter_beach.png (keeps any later edits)

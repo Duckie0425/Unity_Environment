@@ -137,7 +137,7 @@ Shader "SupraNova/CozyFluidWater"
                 float2 suv = GetNormalizedScreenSpaceUV(i.positionCS);
                 float2 ruv = suv + n.xz * _RefractStrength * saturate(depth * 3.0);
                 float3 under = SampleSceneColor(ruv);
-                float3 trans = under * lerp(float3(1, 1, 1), wc * 1.15, saturate(depth * 1.2));
+                float3 trans = under * lerp(float3(1, 1, 1), wc * 1.15, saturate(depth * 2.6));
                 float ndl = saturate(dot(n, l.direction));
                 float3 body = wc * (0.78 + 0.3 * ndl * sh) * lerp(float3(1, 1, 1), l.color, 0.35);
                 float3 col = lerp(trans, body, a);
