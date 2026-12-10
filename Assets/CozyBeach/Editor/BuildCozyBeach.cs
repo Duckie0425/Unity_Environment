@@ -19,7 +19,7 @@ namespace SupraNova.CozyBeach.EditorTools
     [InitializeOnLoad]
     public static partial class BuildCozyBeach
     {
-        const string Version = "version=6.23-waves";
+        const string Version = "version=6.24-clip";
         const string Root = "Assets/CozyBeach";
         const string BeachScenePath = Root + "/CozyBeach.unity";
         const string IslandScenePath = Root + "/CozyIsland.unity";
@@ -28,7 +28,7 @@ namespace SupraNova.CozyBeach.EditorTools
         const string MatDir = Root + "/Materials";
         const string MeshDir = Root + "/Meshes";
         const string ShaderDir = Root + "/Shaders";
-        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.23-waves";
+        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.24-clip";
 
         static float TX0 = -21f, TX1 = 21f, TZ0 = -12f, TZ1 = 12f;
         static int NX = 126, NZ = 72;
@@ -191,6 +191,11 @@ namespace SupraNova.CozyBeach.EditorTools
                     EditorSceneManager.SaveScene(lm.gameObject.scene, ScenePath);
                 }
                 else RenderPreview(PreviewName(CozyMode.Day));
+                if (fsim != null)
+                {
+                    // a short clip for review: 32 frames, 0.25 s apart (~1.5 wave cycles), saved to Preview/frames/
+                    for (int f = 0; f < 32; f++) { fsim.Prewarm(0.25f); RenderPreview("frames/beach_" + f.ToString("00") + ".png"); }
+                }
                 if (fsim != null && lm != null) { fsim.Init(); EditorSceneManager.SaveScene(lm.gameObject.scene, ScenePath); }
             }
             catch (System.Exception e)
