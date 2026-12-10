@@ -146,7 +146,9 @@ Shader "SupraNova/CozyFluidWater"
                 float3 sky = lerp(unity_FogColor.rgb, float3(1, 1, 1), 0.4);
                 col = lerp(col, sky, fres);
                 float3 h = normalize(l.direction + v);
-                col += l.color * pow(saturate(dot(n, h)), _Gloss) * _SpecBoost * l.shadowAttenuation;
+                // sun glints: tight highlight broken into sparkles by the ripples (no big glare blob)
+                float glint = pow(saturate(dot(n, h)), _Gloss) + pow(saturate(dot(n, h)), _Gloss * 0.08) * 0.05 * step(0.72, r0);
+                col += l.color * glint * _SpecBoost * l.shadowAttenuation;
 
                 // simulated foam, broken into bubbly streaks stretched along the flow
                 float2 fq = pw.xz * 5.0;
