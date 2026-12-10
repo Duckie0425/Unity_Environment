@@ -19,7 +19,7 @@ namespace SupraNova.CozyBeach.EditorTools
     [InitializeOnLoad]
     public static partial class BuildCozyBeach
     {
-        const string Version = "version=6.5-shelf";
+        const string Version = "version=6.7-waterlab";
         const string Root = "Assets/CozyBeach";
         const string BeachScenePath = Root + "/CozyBeach.unity";
         const string IslandScenePath = Root + "/CozyIsland.unity";
@@ -28,7 +28,7 @@ namespace SupraNova.CozyBeach.EditorTools
         const string MatDir = Root + "/Materials";
         const string MeshDir = Root + "/Meshes";
         const string ShaderDir = Root + "/Shaders";
-        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.5-shelf";
+        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.7-waterlab";
 
         static float TX0 = -21f, TX1 = 21f, TZ0 = -12f, TZ1 = 12f;
         static int NX = 126, NZ = 72;
@@ -166,6 +166,7 @@ namespace SupraNova.CozyBeach.EditorTools
             BuildOne(false);
             BuildOne(true);
             try { BuildTreeLab(); } catch (System.Exception e) { notes.Add("TREE LAB EXCEPTION: " + e); Debug.LogError("[CozyBeach] Tree Lab failed: " + e); }
+            try { BuildWaterLab(); } catch (System.Exception e) { notes.Add("WATER LAB EXCEPTION: " + e); Debug.LogError("[CozyBeach] Water Lab failed: " + e); }
             EditorSceneManager.OpenScene(BeachScenePath);
             WriteStatus();
         }
@@ -1228,6 +1229,14 @@ namespace SupraNova.CozyBeach.EditorTools
                 set(l);
                 AssetDatabase.CreateAsset(l, path);
             };
+            seed("Sandcastle Demo", LookBiome.Beach, "Measured from the Sandcastle demo video: pale beige sand (H31 S37 V78 on screen), clear cyan water over a pale shelf, blue past the drop-off.", l =>
+            {
+                l.sandDry = SeedHex("F0CDA2"); l.sandPale = SeedHex("F4D6AE"); l.sandDamp = SeedHex("DCB68C"); l.sandWet = SeedHex("C29C74"); l.sandShallow = SeedHex("E2C49C"); l.sandDeep = SeedHex("B09A78");
+                l.waterShallow = SeedHex("A8E4DA"); l.waterMid = SeedHex("48BCC0"); l.waterDeep = SeedHex("2486A8"); l.greenAmount = 0f;
+                l.shallowAlpha = 0.06f; l.deepAlpha = 0.75f; l.deepDepth = 1.6f;
+                l.sunTint = SeedHex("FFF2E4"); l.fogTint = SeedHex("FFFFFF"); l.temperature = 0f; l.saturation = -6f; l.contrast = 6f;
+                l.favorite = true;
+            });
             seed("Beach - Current", LookBiome.Beach, "The beach as tuned on Dec 10 (sand measured H38 S35 vs reference H34-36 S36).", l => { l.favorite = true; });
             seed("Starter Beach - Warm", LookBiome.Beach, "Target: Reference/starter_beach.png. Warmer, more orange sand (ref H28 S44) and deeper green-teal water (ref #267F68).", l =>
             {

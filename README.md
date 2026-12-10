@@ -10,6 +10,22 @@ Diorama environments for **SupraNova**. The goal is a cozy tilt-shift beach look
 2. On first import the builder runs by itself (it keys off the `Version` constant). It creates `CozyBeach.unity`, `CozyIsland.unity` and `TreeLab.unity` and renders previews to `Preview/`.
 3. Press Play in `CozyBeach.unity`.
 
+## Water Lab (`Assets/CozyBeach/WaterLab.unity`)
+A real GPU water and sand simulation (`Shaders/CozyFluid.compute`, driven by `Scripts/CozyFluidSim.cs`). It's a shallow-water height field using virtual pipes:
+* waves come in from the open-sea edge, run up the shelf and drain back;
+* the water flows around rocks and fills anything you dig;
+* sand slumps past its angle of repose (wet sand holds steeper walls) and erodes under fast water;
+* wet-sand memory and foam come from the flow.
+
+| Input | Action |
+|---|---|
+| LMB drag | use the current tool |
+| 1 / 2 / 3 / 4 / 5 | dig / pile / smooth / pour water / drain water |
+| `-` / `=` | brush size |
+| B | big wave |
+| R | reset |
+| Tab | settings panel |
+
 ## Menus (`SupraNova >`)
 * **Build Cozy Beach / Build Cozy Island Scene / Tree Lab:** rebuild a scene.
 * **Render preview:** writes PNGs to `Preview/`.

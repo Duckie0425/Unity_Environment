@@ -1,0 +1,267 @@
+// SupraNova - CozyFluid: GPU shallow-water + sand simulation for the diorama tile.
+//
+// Height-field model ("virtual pipes"): every cell has a sand height T and a water depth W.
+// Water flows between neighbours through pipes whose flux carries momentum, so waves travel,
+// slow down and steepen on the shelf, run up the beach and drain back. The pipe cross-section
+// scales with depth, so waves move at about sqrt(g * depth), like real shallow water.
+// Sand slumps when slopes pass an angle of repose (wet sand holds much steeper walls), gets
+// smoothed where water rushes over it (castles slowly melt), and can be dug or piled.
+// Foam is generated where thin water moves fast or a wave front arrives, then advected and faded.
+//
+// Grid: cell (x, y) -> world (x0 + (x + 0.5) * cell, z0 + (y + 0.5) * cell). Water level 0 is the sea.
+
+#pragma kernel KFlux
+#pragma kernel KSmooth
+#pragma kernel KDepth
+#pragma kernel KSand
+#pragma kernel KFoam
+#pragma kernel KPack
+#pragma kernel KInit
+
+RWTexture2D<float> _T;        // sand height (read/write)
+RWTexture2D<float> _T2;       // sand ping-pong target
+RWTexture2D<float> _W;        // water depth
+RWTexture2D<float4> _F;       // outflow flux: x = -x, y = +x, z = -z, w = +z
+RWTexture2D<float4> _F2;      // flux ping-pong target (smoothing)
+RWTexture2D<float4> _V;       // x = vel x, y = vel z, z = dW/dt, w = speed
+RWTexture2D<float> _Wet;      // wet-sand memory 0..1
+RWTexture2D<float> _FoamOut;  // foam written by KFoam
+Texture2D<float> _FoamIn;     // foam read by KFoam (previous step)
+Texture2D<float> _Hard;       // 1 = rock (sand can't move, water can't enter below its top)
+Texture2D<float> _TInit;      // baked starting sand height
+RWTexture2D<float4> _Out;     // packed for rendering: T, W, wet, foam
+RWTexture2D<float4> _OutV;    // packed velocity for rendering
+
+SamplerState sampler_linear_clamp;
+
+int _NX, _NY;
+float _Cell, _Dt, _Time;
+float _G;                 // gravity
+float _Friction;          // flux damping per second
+float _Vis;               // flux smoothing (removes cell-sized ripple noise)
+float _ThinFriction;      // extra damping in very thin water (stops jitter on wet films)
+float _SeaLevel;          // tide-adjusted mean sea level
+float _WaveAmp, _WavePeriod, _WaveSkew, _BigWave;
+float _SpongeCells;       // width of the wave-maker band at the +x edge (in cells)
+float _DryTalus, _WetTalus, _UnderTalus, _SlumpRate;
+float _Erode;             // smoothing of sand under fast water
+float _DryTime;           // seconds for wet sand to dry
+float _FoamGen, _FoamFront, _FoamLife;
+float4 _Brush;            // x, z (world), radius, strength
+int _BrushMode;           // 0 none, 1 dig, 2 pile, 3 smooth, 4 add water, 5 remove water
+float4 _Rect;             // x0, z0, sizeX, sizeZ
+
+int2 Cl(int2 p) { return int2(clamp(p.x, 0, _NX - 1), clamp(p.y, 0, _NY - 1)); }
+float2 CellWorld(int2 p) { return float2(_Rect.x + (p.x + 0.5) * _Cell, _Rect.y + (p.y + 0.5) * _Cell); }
+float Hash(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
+
+// wave maker: a skewed swell (fast rise, slow fall) with a slight angle along z
+float SeaSurface(float z)
+{
+    float ph = frac(_Time / _WavePeriod + z * 0.008 + sin(z * 0.11) * 0.03);
+    float s = ph < _WaveSkew ? smoothstep(0.0, _WaveSkew, ph) : 1.0 - smoothstep(_WaveSkew, 1.0, ph);
+    float wave = (s - 0.42) * _WaveAmp * (1.0 + _BigWave);
+    return _SeaLevel + wave;
+}
+
+[numthreads(8, 8, 1)]
+void KInit(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= _NX || (int)id.y >= _NY) return;
+    int2 c = id.xy;
+    float t = _TInit[c];
+    _T[c] = t; _T2[c] = t;
+    _W[c] = max(0.0, _SeaLevel - t);
+    _F[c] = 0; _F2[c] = 0;
+    _V[c] = 0;
+    _Wet[c] = _W[c] > 0.002 ? 1.0 : 0.0;
+    _FoamOut[c] = 0;
+}
+
+[numthreads(8, 8, 1)]
+void KFlux(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= _NX || (int)id.y >= _NY) return;
+    int2 c = id.xy;
+    float tc = _T[c], wc = _W[c], hc = tc + wc;
+    float4 f = _F[c];
+    float damp = exp(-_Dt * (_Friction + _ThinFriction / (wc + 0.03)));
+    int2 nb[4] = { int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1) };
+    float4 nf = 0;
+    [unroll] for (int k = 0; k < 4; k++)
+    {
+        int2 n = c + nb[k];
+        bool inside = n.x >= 0 && n.y >= 0 && n.x < _NX && n.y < _NY;
+        float tn = inside ? _T[n] : 1e4;            // tile walls reflect
+        float wn = inside ? _W[n] : 0.0;
+        float hn = tn + wn;
+        float dh = hc - hn;
+        // pipe area ~ the water depth over the pipe's sill (the higher of the two sand heights)
+        float depthPipe = max(hc, hn) - max(tc, tn);
+        float area = _Cell * clamp(depthPipe, 0.0, 3.0);
+        float v = (k == 0 ? f.x : k == 1 ? f.y : k == 2 ? f.z : f.w) * damp + _Dt * _G * area * dh / _Cell;
+        v = inside ? max(0.0, v) : 0.0;
+        if (k == 0) nf.x = v; else if (k == 1) nf.y = v; else if (k == 2) nf.z = v; else nf.w = v;
+    }
+    float sum = nf.x + nf.y + nf.z + nf.w;
+    float vol = wc * _Cell * _Cell;
+    float K = sum > 1e-9 ? min(1.0, vol / (sum * _Dt)) : 0.0;
+    _F[c] = nf * K;
+}
+
+[numthreads(8, 8, 1)]
+void KSmooth(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= _NX || (int)id.y >= _NY) return;
+    int2 c = id.xy;
+    float4 f = _F[c];
+    float4 avg = 0;
+    int2 nb[4] = { int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1) };
+    [unroll] for (int k = 0; k < 4; k++)
+    {
+        int2 n = c + nb[k];
+        if (n.x >= 0 && n.y >= 0 && n.x < _NX && n.y < _NY) avg += _F[n];
+    }
+    float4 fs = lerp(f, avg * 0.25, _Vis);
+    // never push water through the tile walls or into sand that stands above this cell's surface
+    float hc = _T[c] + _W[c];
+    if (c.x == 0 || _T[Cl(c + int2(-1, 0))] > hc) fs.x = 0;
+    if (c.x == _NX - 1 || _T[Cl(c + int2(1, 0))] > hc) fs.y = 0;
+    if (c.y == 0 || _T[Cl(c + int2(0, -1))] > hc) fs.z = 0;
+    if (c.y == _NY - 1 || _T[Cl(c + int2(0, 1))] > hc) fs.w = 0;
+    fs = max(fs, 0);
+    float sum = fs.x + fs.y + fs.z + fs.w;
+    float K = sum > 1e-9 ? min(1.0, _W[c] * _Cell * _Cell / (sum * _Dt)) : 0.0;
+    _F2[c] = fs * K;
+}
+
+[numthreads(8, 8, 1)]
+void KDepth(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= _NX || (int)id.y >= _NY) return;
+    int2 c = id.xy;
+    float4 fc = _F[c];
+    float inflow = 0.0;
+    if (c.x > 0) inflow += _F[c + int2(-1, 0)].y;
+    if (c.x < _NX - 1) inflow += _F[c + int2(1, 0)].x;
+    if (c.y > 0) inflow += _F[c + int2(0, -1)].w;
+    if (c.y < _NY - 1) inflow += _F[c + int2(0, 1)].z;
+    float outflow = fc.x + fc.y + fc.z + fc.w;
+    float w0 = _W[c];
+    float w = max(0.0, w0 + _Dt * (inflow - outflow) / (_Cell * _Cell));
+
+    // wave maker / absorber band at the open-sea edge: relax the surface toward the swell
+    float edge = (float)(_NX - 1 - c.x);
+    if (edge < _SpongeCells)
+    {
+        float k = 1.0 - edge / _SpongeCells;
+        float target = max(0.0, SeaSurface(CellWorld(c).y) - _T[c]);
+        w = lerp(w, target, saturate(k * k * _Dt * 12.0));
+    }
+
+    // brushes that add / remove water
+    float2 pw = CellWorld(c);
+    float bd = length(pw - _Brush.xy);
+    float bw = exp(-(bd * bd) / max(_Brush.z * _Brush.z * 0.35, 1e-4));
+    if (_BrushMode == 4) w += _Brush.w * bw * _Dt * 1.5;
+    if (_BrushMode == 5) w = max(0.0, w - _Brush.w * bw * _Dt * 1.5);
+
+    _W[c] = w;
+
+    // velocity from the average flux through the cell
+    float fl = c.x > 0 ? _F[c + int2(-1, 0)].y - fc.x : -fc.x;
+    float fr = c.x < _NX - 1 ? fc.y - _F[c + int2(1, 0)].x : fc.y;
+    float fd = c.y > 0 ? _F[c + int2(0, -1)].w - fc.z : -fc.z;
+    float fu = c.y < _NY - 1 ? fc.w - _F[c + int2(0, 1)].z : fc.w;
+    float dAvg = max(0.5 * (w0 + w), 0.02);
+    float2 vel = float2(fl + fr, fd + fu) * 0.5 / (_Cell * dAvg);
+    vel *= saturate(w / 0.01);
+    float sp = length(vel);
+    if (sp > 6.0) vel *= 6.0 / sp;
+    float dwdt = (w - w0) / _Dt;
+    float4 old = _V[c];
+    _V[c] = float4(vel, lerp(old.z, dwdt, 0.25), length(vel));
+
+    float wet = _Wet[c];
+    wet = w > 0.004 ? 1.0 : max(0.0, wet - _Dt / max(_DryTime, 0.1));
+    _Wet[c] = wet;
+}
+
+[numthreads(8, 8, 1)]
+void KSand(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= _NX || (int)id.y >= _NY) return;
+    int2 c = id.xy;
+    float tc = _T[c];
+    float hard = _Hard[c];
+    if (hard > 0.5) { _T2[c] = tc; return; }
+    float wc = _W[c], wetc = _Wet[c];
+    float spc = _V[c].w;
+    float talC = wc > 0.02 ? _UnderTalus : lerp(_DryTalus, _WetTalus, wetc);
+    float eC = _Erode * spc * spc * saturate(wc / 0.05);
+    int2 nb[4] = { int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1) };
+    float dT = 0.0, avg = 0.0;
+    [unroll] for (int k = 0; k < 4; k++)
+    {
+        int2 n = Cl(c + nb[k]);
+        float tn = _T[n];
+        avg += tn;
+        if (_Hard[n] > 0.5) continue;
+        float wn = _W[n], wetn = _Wet[n];
+        float talN = wn > 0.02 ? _UnderTalus : lerp(_DryTalus, _WetTalus, wetn);
+        float tal = min(talC, talN) * _Cell;     // both sides must agree the slope is stable
+        float d = tn - tc;
+        // slumping: symmetric, so sand is conserved
+        if (d > tal) dT += (d - tal) * _SlumpRate;
+        else if (-d > tal) dT -= (-d - tal) * _SlumpRate;
+        // erosion-smoothing under fast water, also symmetric
+        float spn = _V[n].w;
+        float eN = _Erode * spn * spn * saturate(wn / 0.05);
+        dT += d * min(0.5 * (eC + eN) * _Dt, 0.2);
+    }
+    avg *= 0.25;
+    float t = tc + dT * 0.25;
+
+    // tools
+    float2 pw = CellWorld(c);
+    float bd = length(pw - _Brush.xy);
+    float bw = exp(-(bd * bd) / max(_Brush.z * _Brush.z * 0.35, 1e-4));
+    float s = _Brush.w * _Dt;
+    if (_BrushMode == 1) t -= s * bw * 1.2;
+    else if (_BrushMode == 2) t += s * bw * 1.2;
+    else if (_BrushMode == 3) t = lerp(t, avg, saturate(s * bw * 6.0));
+    t = clamp(t, -2.6, 3.0);
+    _T2[c] = t;
+}
+
+[numthreads(8, 8, 1)]
+void KFoam(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= _NX || (int)id.y >= _NY) return;
+    int2 c = id.xy;
+    float4 v = _V[c];
+    float w = _W[c];
+    // semi-Lagrangian advection: fetch foam from where the water came from
+    float2 uv = (float2(c) + 0.5 - v.xy * _Dt / _Cell) / float2(_NX, _NY);
+    float foam = _FoamIn.SampleLevel(sampler_linear_clamp, uv, 0);
+    float thin = saturate(1.0 - w / 0.45);
+    // churn: thin, fast water (breaking, run-up) and an arriving wave front
+    float gen = _FoamGen * max(0.0, v.w - 0.9) * thin + _FoamFront * max(0.0, v.z - 0.15) * saturate(1.0 - w / 0.2);
+    float edge = (float)(_NX - 1 - c.x);
+    gen *= saturate((edge - _SpongeCells - 2.0) / 6.0);   // the wave maker itself makes no foam
+    gen *= 0.6 + 0.8 * Hash(float2(c) + floor(_Time * 7.0));
+    foam += gen * _Dt;
+    float life = w > 0.004 ? _FoamLife : _FoamLife * 0.35;   // foam left on the sand pops faster
+    foam *= exp(-_Dt / max(life, 0.05));
+    if (edge < _SpongeCells) foam *= 0.9;
+    _FoamOut[c] = clamp(foam, 0.0, 1.6);
+}
+
+[numthreads(8, 8, 1)]
+void KPack(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= _NX || (int)id.y >= _NY) return;
+    int2 c = id.xy;
+    _Out[c] = float4(_T[c], _W[c], _Wet[c], _FoamIn[c]);
+    _OutV[c] = _V[c];
+}
