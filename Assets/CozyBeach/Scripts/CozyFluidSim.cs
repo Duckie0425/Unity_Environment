@@ -74,7 +74,7 @@ namespace SupraNova.CozyBeach
         bool ready;
 
         void OnEnable() { Init(); }
-        void OnDisable() { Release(); }
+        void OnDisable() { Release(); Shader.SetGlobalFloat("_CozyFluidOn", 0f); }
 
         public bool Ready { get { return ready; } }
 
@@ -180,6 +180,7 @@ namespace SupraNova.CozyBeach
             Shader.SetGlobalVector("_FluidTexel", new Vector4(1f / NX, 1f / NY, NX, NY));
             Shader.SetGlobalFloat("_FluidBase", baseY);
             Shader.SetGlobalFloat("_FluidTime", simTime);
+            Shader.SetGlobalFloat("_CozyFluidOn", 1f);
         }
 
         /// <summary>Run the simulation for a while without rendering (used by the builder before previews).</summary>

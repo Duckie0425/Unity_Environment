@@ -51,10 +51,35 @@ Shader "SupraNova/CozyLit"
         float4 _CozyWind;
         // bend grows with height above the plant's base, so trunks stay planted and every part of one plant
         // (trunk, crown, coconuts) moves together. Slow lean + rolling gusts + fast leaf flutter.
+        // underwater plants (base below sea level) sway with the water instead of the wind:
+        // the simulated flow when the Water Lab runs (_CozyFluidOn), else a 5 s back-and-forth surge
+        float _CozyFluidOn;
+        float4 _FluidRect;
+        TEXTURE2D(_FluidVel); SAMPLER(sampler_FluidVel);
+        float3 CozyWaterSway(float3 posWS, float h)
+        {
+            float t = _TimeParameters.x;
+            float2 flow;
+            if (_CozyFluidOn > 0.5)
+            {
+                float2 uv = (posWS.xz - _FluidRect.xy) / max(_FluidRect.zw, 1e-3);
+                flow = SAMPLE_TEXTURE2D_LOD(_FluidVel, sampler_FluidVel, uv, 0).xy;
+            }
+            else flow = float2(1.0, 0.15) * sin(t * 1.2566 - posWS.x * 0.35) * 0.8;
+            flow = clamp(flow, -2.0, 2.0);
+            float ph = dot(posWS.xz, float2(1.7, 2.3));
+            float wob = sin(t * 2.1 + ph) * 0.035 + sin(t * 3.7 + posWS.x * 3.1) * 0.012;   // lazy individual drift
+            float3 off = float3(flow.x, 0, flow.y) * 0.3 * pow(h, 1.2) + float3(wob, 0, wob * 0.7) * min(h, 1.0);
+            off *= _WindAmount;
+            off.y -= length(off.xz) * 0.25 * saturate(h * 2.0);
+            return off;
+        }
         float3 CozyWindOffset(float3 posWS)
         {
-            if (_WindAmount <= 0.0 || _CozyWind.z <= 0.0) return float3(0, 0, 0);
+            if (_WindAmount <= 0.0) return float3(0, 0, 0);
             float h = max(posWS.y - _WindBaseY, 0.0);
+            if (_WindBaseY < -0.05) return CozyWaterSway(posWS, h);
+            if (_CozyWind.z <= 0.0) return float3(0, 0, 0);
             float t = _TimeParameters.x * max(_CozyWind.w, 0.01);
             float2 d = normalize(_CozyWind.xy + float2(1e-4, 0));
             float along = dot(posWS.xz, d);
