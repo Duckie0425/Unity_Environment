@@ -48,7 +48,8 @@ float _Erode;             // smoothing of sand under fast water
 float _DryTime;           // seconds for wet sand to dry
 float _FoamGen, _FoamFront, _FoamLife;
 float4 _Brush;            // x, z (world), radius, strength
-int _BrushMode;           // 0 none, 1 dig, 2 pile, 3 smooth, 4 add water, 5 remove water
+float4 _BrushDir;         // xy = pointer velocity over the water (world units / s), for the Push tool
+int _BrushMode;           // 0 none, 1 dig, 2 pile, 3 smooth, 4 add water, 5 remove water, 6 push
 float4 _Rect;             // x0, z0, sizeX, sizeZ
 
 int2 Cl(int2 p) { return int2(clamp(p.x, 0, _NX - 1), clamp(p.y, 0, _NY - 1)); }
@@ -86,6 +87,8 @@ void KFlux(uint3 id : SV_DispatchThreadID)
     float tc = _T[c], wc = _W[c], hc = tc + wc;
     float4 f = _F[c];
     float damp = exp(-_Dt * (_Friction + _ThinFriction / (wc + 0.03)));
+    float2 bp = CellWorld(c) - _Brush.xy;
+    float pushW = _BrushMode == 6 ? exp(-dot(bp, bp) / max(_Brush.z * _Brush.z * 0.5, 1e-4)) * _Brush.w : 0.0;
     int2 nb[4] = { int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1) };
     float4 nf = 0;
     [unroll] for (int k = 0; k < 4; k++)
@@ -100,6 +103,9 @@ void KFlux(uint3 id : SV_DispatchThreadID)
         float depthPipe = max(hc, hn) - max(tc, tn);
         float area = _Cell * clamp(depthPipe, 0.0, 3.0);
         float v = (k == 0 ? f.x : k == 1 ? f.y : k == 2 ? f.z : f.w) * damp + _Dt * _G * area * dh / _Cell;
+        // Push: drag the water along with the pointer (target flux = pointer speed x pipe area)
+        float pushTarget = max(0.0, dot(float2(nb[k]), _BrushDir.xy)) * _Cell * max(wc, 0.02) * 1.2;
+        if (pushW > 0.0 && pushTarget > v) v = lerp(v, pushTarget, saturate(_Dt * 6.0 * pushW));   // relax toward the pointer's flow, never runaway
         v = inside ? max(0.0, v) : 0.0;
         if (k == 0) nf.x = v; else if (k == 1) nf.y = v; else if (k == 2) nf.z = v; else nf.w = v;
     }
@@ -163,8 +169,8 @@ void KDepth(uint3 id : SV_DispatchThreadID)
     float2 pw = CellWorld(c);
     float bd = length(pw - _Brush.xy);
     float bw = exp(-(bd * bd) / max(_Brush.z * _Brush.z * 0.35, 1e-4));
-    if (_BrushMode == 4) w += _Brush.w * bw * _Dt * 1.5;
-    if (_BrushMode == 5) w = max(0.0, w - _Brush.w * bw * _Dt * 1.5);
+    if (_BrushMode == 4) w += _Brush.w * bw * _Dt * 5.0;
+    if (_BrushMode == 5) w = max(0.0, w - _Brush.w * bw * _Dt * 5.0);
 
     _W[c] = w;
 
@@ -227,8 +233,8 @@ void KSand(uint3 id : SV_DispatchThreadID)
     float bd = length(pw - _Brush.xy);
     float bw = exp(-(bd * bd) / max(_Brush.z * _Brush.z * 0.35, 1e-4));
     float s = _Brush.w * _Dt;
-    if (_BrushMode == 1) t -= s * bw * 1.2;
-    else if (_BrushMode == 2) t += s * bw * 1.2;
+    if (_BrushMode == 1) t -= s * bw * 2.5;
+    else if (_BrushMode == 2) t += s * bw * 2.5;
     else if (_BrushMode == 3) t = lerp(t, avg, saturate(s * bw * 6.0));
     t = clamp(t, -2.6, 3.0);
     _T2[c] = t;

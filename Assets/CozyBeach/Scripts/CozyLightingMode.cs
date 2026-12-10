@@ -53,7 +53,7 @@ namespace SupraNova.CozyBeach
         static Preset DayP()
         {
             return P(new Vector3(33f, 221.3f, 0f), "FFE4C4", 1.6f, "FFD8B4", 0.2f, new Vector3(12f, 40f, 0f),
-                     "D6CCC0", "E0C4A2", "A08060", "A08A78", 66f, 160f,
+                     "D6CCC0", "E0C4A2", "A08060", "968273", 66f, 160f,
                      "E7C9F2", 0.12f, "8E6E52", 0.16f, "FFFFFF", 0.8f, 0f, false);
         }
         static Preset DuskP()

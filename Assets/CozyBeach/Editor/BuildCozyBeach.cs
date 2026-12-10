@@ -19,7 +19,7 @@ namespace SupraNova.CozyBeach.EditorTools
     [InitializeOnLoad]
     public static partial class BuildCozyBeach
     {
-        const string Version = "version=6.14-match";
+        const string Version = "version=6.15-seamless";
         const string Root = "Assets/CozyBeach";
         const string BeachScenePath = Root + "/CozyBeach.unity";
         const string IslandScenePath = Root + "/CozyIsland.unity";
@@ -28,7 +28,7 @@ namespace SupraNova.CozyBeach.EditorTools
         const string MatDir = Root + "/Materials";
         const string MeshDir = Root + "/Meshes";
         const string ShaderDir = Root + "/Shaders";
-        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.14-match";
+        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.15-seamless";
 
         static float TX0 = -21f, TX1 = 21f, TZ0 = -12f, TZ1 = 12f;
         static int NX = 126, NZ = 72;
@@ -1303,6 +1303,13 @@ namespace SupraNova.CozyBeach.EditorTools
                 sd.shallowAlpha = 0.28f; sd.deepAlpha = 0.82f; sd.deepDepth = 1.6f;
                 sd.exposure = 0.2f;
                 sd.notes += " [sd5] Measured class match: teal-blue water, turquoise shelf, brighter sand.";
+                EditorUtility.SetDirty(sd);
+            }
+            if (sd != null && !sd.notes.Contains("[sd6]"))
+            {
+                // [sd6]: sand was clipping to a greenish white (albedo boost past 1.0); brighten with exposure instead
+                sd.exposure = 0.3f; sd.saturation = 8f;
+                sd.notes += " [sd6] Exposure instead of albedo boost (no clipped, greenish sand).";
                 EditorUtility.SetDirty(sd);
             }
             // one-time retune of the starter look toward Reference/starter_beach.png (keeps any later edits)

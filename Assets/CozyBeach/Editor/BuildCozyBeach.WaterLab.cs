@@ -148,7 +148,7 @@ namespace SupraNova.CozyBeach.EditorTools
             // ---- the simulated sand + water
             var sandMat = GetOrCreateMat("V7_FluidSand", sandShader);
             var waterMat = GetOrCreateMat("V7_FluidWater", waterShader);
-            sandMat.SetColor("_SideColor", Hex("AD8684")); sandMat.SetFloat("_Brightness", 1.36f);
+            sandMat.SetColor("_SideColor", Hex("AD8684")); sandMat.SetFloat("_Brightness", 1.12f);
             // materials persist between builds, so always push the tuned values (shader defaults only apply on creation)
             sandMat.SetFloat("_Wrap", 0.4f); sandMat.SetFloat("_Speckle", 0.55f); sandMat.SetFloat("_SpeckleScale", 9f);
             sandMat.SetFloat("_Ripple", 0.6f); sandMat.SetFloat("_WetGloss", 0.45f); sandMat.SetFloat("_Caustics", 0.45f);
@@ -213,6 +213,41 @@ namespace SupraNova.CozyBeach.EditorTools
             EditorSceneManager.SaveScene(scene, WaterLabPath);
             AssetDatabase.SaveAssets();
             notes.Add("Water Lab saved: " + WaterLabPath);
+
+            // Grok's seamless water pass (smooth sea floor, depth-absorbing SeamlessWater shader) runs on top of this
+            // build, then the colours are calibrated against the Sandcastle screenshot (per colour-class medians)
+            try
+            {
+                ApplySeamlessWater(false);
+                var wm = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/V8_SeamlessWater.mat");
+                if (wm != null)
+                {
+                    wm.SetColor("_ShallowColor", new Color(0.55f, 0.80f, 0.74f)); wm.SetColor("_MidColor", new Color(0.07f, 0.52f, 0.62f));
+                    wm.SetColor("_DeepColor", new Color(0.04f, 0.24f, 0.45f));
+                    wm.SetVector("_Absorb", new Vector4(2.2f, 0.75f, 0.45f, 0f)); wm.SetFloat("_ScatterDepth", 0.9f); wm.SetFloat("_DeepDepth", 1.5f);
+                    wm.SetColor("_SideTop", new Color(0.12f, 0.50f, 0.60f)); wm.SetColor("_SideBottom", new Color(0.03f, 0.16f, 0.34f));
+                    EditorUtility.SetDirty(wm);
+                    ap.waterMaterials = new[] { waterMat };   // Looks keep driving the fallback material only
+                }
+                sim = Object.FindFirstObjectByType<CozyFluidSim>();
+                if (sim != null) { sim.waveHeight = 0.3f; EditorUtility.SetDirty(sim); }
+                camGo = GameObject.Find("Main Camera");
+                if (sim != null && camGo != null)
+                {
+                    sim.Prewarm(14f);
+                    camGo.transform.position = new Vector3(-6f, 27f, -41f); camGo.transform.LookAt(new Vector3(1.5f, -0.6f, 0f));
+                    RenderPreview("water_lab_wide.png");
+                    sim.Prewarm(1.6f);
+                    camGo.transform.position = new Vector3(0.5f, 9f, -14f); camGo.transform.LookAt(new Vector3(5f, -0.2f, -1.5f));
+                    RenderPreview("water_lab_shore.png");
+                    camGo.transform.position = new Vector3(-6f, 27f, -41f); camGo.transform.LookAt(new Vector3(1.5f, -0.6f, 0f));
+                    sim.Init();
+                }
+                EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), WaterLabPath);
+                AssetDatabase.SaveAssets();
+                notes.Add("Seamless water applied + calibrated.");
+            }
+            catch (System.Exception e) { notes.Add("SEAMLESS PASS EXCEPTION: " + e); }
         }
 
         // low-poly faceted rock (flat-shaded triangles), like the sharp dark rocks in Sandcastle
