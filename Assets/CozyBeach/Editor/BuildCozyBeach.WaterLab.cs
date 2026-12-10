@@ -263,7 +263,8 @@ namespace SupraNova.CozyBeach.EditorTools
         // wave settings tuned in a CPU copy of the sim: ~4 units of swash every 5 s, fronts parallel to the shore, no flooding
         static void SandcastleWaves(CozyFluidSim sim)
         {
-            sim.waveHeight = 0.5f; sim.waveSkew = 0.06f; sim.gravity = 28f; sim.backwashDrag = 0.15f; sim.waveMean = 0.35f; sim.waveAngle = 0f;
+            // a single short crest every 5 s over a calm sea; it rushes up the beach in ~1.4 s (CPU-tested, no flooding)
+            sim.waveHeight = 1.7f; sim.wavePulse = 0.1f; sim.gravity = 30f; sim.backwashDrag = 0.25f; sim.waveMean = 0.18f; sim.waveAngle = 0f;
             sim.wavePeriod = 5f; sim.foamFront = 11f; sim.foamLife = 0.7f;
         }
 

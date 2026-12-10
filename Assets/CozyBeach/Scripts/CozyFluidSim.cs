@@ -34,11 +34,12 @@ namespace SupraNova.CozyBeach
         [Range(0f, 1f)] public float backwashDrag = 0.15f;   // slow drain back to sea
         [Range(0f, 0.6f)] public float waveMean = 0.35f;
         [Range(0f, 1f)] public float waveAngle = 0f;
+        [Range(0f, 0.3f)] public float wavePulse = 0.1f;
         public float friction = 0.04f;
         public float thinFriction = 0.006f;
         [Range(0f, 0.5f)] public float smoothing = 0.25f;
         [Range(-0.4f, 0.4f)] public float tide = 0f;
-        [Range(0f, 0.8f)] public float waveHeight = 0.5f;
+        [Range(0f, 2.5f)] public float waveHeight = 1.7f;
         [Range(2f, 12f)] public float wavePeriod = 5f;
         [Range(0.05f, 0.6f)] public float waveSkew = 0.06f;
         public float spongeCells = 14f;
@@ -146,7 +147,7 @@ namespace SupraNova.CozyBeach
         {
             compute.SetInt("_NX", NX); compute.SetInt("_NY", NY);
             compute.SetFloat("_Cell", rect.z / NX); compute.SetFloat("_Dt", Dt); compute.SetFloat("_Time", t);
-            compute.SetFloat("_G", gravity); compute.SetFloat("_Friction", friction); compute.SetFloat("_ThinFriction", thinFriction); compute.SetFloat("_BackFriction", backwashDrag); compute.SetFloat("_WaveMean", waveMean); compute.SetFloat("_WaveAngle", waveAngle); compute.SetFloat("_Vis", smoothing);
+            compute.SetFloat("_G", gravity); compute.SetFloat("_Friction", friction); compute.SetFloat("_ThinFriction", thinFriction); compute.SetFloat("_BackFriction", backwashDrag); compute.SetFloat("_WaveMean", waveMean); compute.SetFloat("_WaveAngle", waveAngle); compute.SetFloat("_WavePulse", wavePulse); compute.SetFloat("_Vis", smoothing);
             compute.SetFloat("_SeaLevel", tide); compute.SetFloat("_WaveAmp", waveHeight); compute.SetFloat("_WavePeriod", wavePeriod);
             compute.SetFloat("_WaveSkew", waveSkew); compute.SetFloat("_SpongeCells", spongeCells);
             float big = t < bigWaveUntil ? Mathf.Sin(Mathf.Clamp01((bigWaveUntil - t) / wavePeriod) * Mathf.PI) * 2.2f : 0f;
@@ -371,7 +372,7 @@ namespace SupraNova.CozyBeach
             Slider("Brush size", ref brushRadius, 0.2f, 3f);
             Slider("Brush strength", ref brushStrength, 0.5f, 12f);
             GUILayout.Space(4);
-            Slider("Wave height", ref waveHeight, 0f, 0.8f);
+            Slider("Wave height", ref waveHeight, 0f, 2.5f);
             Slider("Wave period (s)", ref wavePeriod, 2f, 12f);
             Slider("Tide", ref tide, -0.4f, 0.4f);
             Slider("Sim speed", ref simSpeed, 0f, 3f);
