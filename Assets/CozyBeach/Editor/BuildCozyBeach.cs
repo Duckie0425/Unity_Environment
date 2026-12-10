@@ -19,7 +19,7 @@ namespace SupraNova.CozyBeach.EditorTools
     [InitializeOnLoad]
     public static partial class BuildCozyBeach
     {
-        const string Version = "version=6.10-glint";
+        const string Version = "version=6.11-nobox";
         const string Root = "Assets/CozyBeach";
         const string BeachScenePath = Root + "/CozyBeach.unity";
         const string IslandScenePath = Root + "/CozyIsland.unity";
@@ -28,7 +28,7 @@ namespace SupraNova.CozyBeach.EditorTools
         const string MatDir = Root + "/Materials";
         const string MeshDir = Root + "/Meshes";
         const string ShaderDir = Root + "/Shaders";
-        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.10-glint";
+        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.11-nobox";
 
         static float TX0 = -21f, TX1 = 21f, TZ0 = -12f, TZ1 = 12f;
         static int NX = 126, NZ = 72;
@@ -475,7 +475,7 @@ namespace SupraNova.CozyBeach.EditorTools
                 float ledge = -7.6f - 1.2f * Mathf.Sin(z * 0.33f + 0.6f) - 2.2f * (Mathf.PerlinNoise(z * 0.12f + 3f, x * 0.05f + 8f) - 0.5f);
                 float shelf = Mathf.Max(h, -0.42f + 0.06f * (fn - 0.5f));
                 float deep = -1.75f + 0.25f * (Mathf.PerlinNoise(x * 0.2f + 21f, z * 0.2f + 5f) - 0.5f);
-                h = Mathf.Lerp(shelf, deep, SS(ledge + 0.4f, ledge - 0.9f, s));
+                h = Mathf.Lerp(shelf, deep, SS(ledge + 0.9f, ledge - 1.9f, s));
             }
             // castle islands out in the water
             foreach (var isl in Islands)

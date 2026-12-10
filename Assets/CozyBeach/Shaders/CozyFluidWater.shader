@@ -53,6 +53,7 @@ Shader "SupraNova/CozyFluidWater"
             TEXTURE2D(_FluidVel); SAMPLER(sampler_FluidVel);
             float4 _FluidRect, _FluidTexel;
             float _FluidTime, _CozyNight;
+            float4 _FluidCursor;
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float2 uv2 : TEXCOORD1; };
             struct Varyings
@@ -107,10 +108,11 @@ Shader "SupraNova/CozyFluidWater"
                 // depth colour + opacity
                 float3 wc = lerp(_ShallowColor.rgb, _MidColor.rgb, smoothstep(0.0, 0.5, depth));
                 wc = lerp(wc, _DeepColor.rgb, smoothstep(0.5, _DeepDepth, depth));
-                float a = lerp(_ShallowAlpha, _DeepAlpha, smoothstep(0.0, _DeepDepth, depth));
+                float a = lerp(_ShallowAlpha, _DeepAlpha, smoothstep(0.15, _DeepDepth, depth));
 
                 if (i.side > 0.5)
                 {
+                    if (dot(i.sideN, v) < 0.0) discard;   // only the walls facing the camera, never the far ones seen through the water
                     // cross-section of the water on the tile wall: bright translucent blue, lighter near the surface
                     float3 n = normalize(i.sideN);
                     float3 lit = wc * (SampleSH(n) + l.color * 0.35);
@@ -164,6 +166,8 @@ Shader "SupraNova/CozyFluidWater"
                 col += _GlowColor.rgb * bubbles * _CozyNight * 0.6;
 
                 // thin water at the edge fades out softly; foam can stay visible on very thin water
+                float cd = length(pw.xz - _FluidCursor.xy);
+                col = lerp(col, float3(1, 1, 1), _FluidCursor.w * 0.55 * (1.0 - smoothstep(0.0, 0.05, abs(cd - _FluidCursor.z))));
                 float edge = smoothstep(0.002, 0.035, depth);
                 float alpha = max(edge, bubbles * smoothstep(0.0005, 0.006, depth));
                 col = MixFog(col, i.fogFactor);

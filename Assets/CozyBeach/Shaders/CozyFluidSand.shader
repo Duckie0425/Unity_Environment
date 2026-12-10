@@ -63,6 +63,7 @@ Shader "SupraNova/CozyFluidSand"
 
             float4 _CozyRimColor, _CozyRimDir, _CozyShadowWarm, _CozyCausticTint;
             float _CozyPaletteOn;
+            float4 _FluidCursor;
             float4 _CozySandDry, _CozySandPale, _CozySandDamp, _CozySandWet, _CozySandShallow, _CozySandDeep, _CozySandPropTint;
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float2 uv2 : TEXCOORD1; };
@@ -192,6 +193,11 @@ Shader "SupraNova/CozyFluidSand"
                 {
                     float c = Caustic(pw.xz, _TimeParameters.x) * smoothstep(0.003, 0.08, depth) * (1.0 - saturate(depth / 2.2));
                     col += lerp(_CozyCausticTint.rgb, float3(1, 1, 1), 0.5) * c * _Caustics * atten * 0.55 * (1.0 - smoothstep(0.6, 2.4, depth));
+                }
+                if (i.side < 0.5)
+                {
+                    float cd = length(pw.xz - _FluidCursor.xy);
+                    col = lerp(col, float3(1, 1, 1), _FluidCursor.w * 0.55 * (1.0 - smoothstep(0.0, 0.05, abs(cd - _FluidCursor.z))));
                 }
                 col = MixFog(col, i.fogFactor);
                 return half4(col, 1);

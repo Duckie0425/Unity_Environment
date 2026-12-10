@@ -74,7 +74,7 @@ namespace SupraNova.CozyBeach
         bool ready;
 
         void OnEnable() { Init(); }
-        void OnDisable() { Release(); Shader.SetGlobalFloat("_CozyFluidOn", 0f); }
+        void OnDisable() { Release(); Shader.SetGlobalFloat("_CozyFluidOn", 0f); Shader.SetGlobalVector("_FluidCursor", Vector4.zero); }
 
         public bool Ready { get { return ready; } }
 
@@ -203,6 +203,7 @@ namespace SupraNova.CozyBeach
             if (!ready) { if (compute != null && initHeight != null) Init(); if (!ready) return; }
             if (!Application.isPlaying) { Pack(); return; }
             HandleInput();
+            Shader.SetGlobalVector("_FluidCursor", cursorValid ? new Vector4(cursorWorld.x, cursorWorld.z, brushRadius, 1f) : Vector4.zero);
             acc += Mathf.Min(Time.deltaTime, 0.1f) * simSpeed;
             int steps = 0;
             while (acc >= Dt && steps < 10) { Step(); acc -= Dt; steps++; }
@@ -353,17 +354,6 @@ namespace SupraNova.CozyBeach
         void OnGUI()
         {
             if (!Application.isPlaying || !ready) return;
-            if (cursorValid && !overPanel(Vector2.zero))
-            {
-                var sp = (cam != null ? cam : Camera.main);
-                if (sp != null)
-                {
-                    Vector3 s = sp.WorldToScreenPoint(cursorWorld);
-                    Vector3 e = sp.WorldToScreenPoint(cursorWorld + sp.transform.right * brushRadius);
-                    float r = Mathf.Abs(e.x - s.x);
-                    GUI.Box(new Rect(s.x - r, Screen.height - s.y - r, r * 2f, r * 2f), GUIContent.none);
-                }
-            }
             if (!showPanel) { GUI.Label(new Rect(12, 12, 300, 22), "Tab: WaterLab panel"); return; }
             GUILayout.BeginArea(panelRect, GUI.skin.box);
             GUILayout.Label("<b>WaterLab</b>  (Tab hides)", new GUIStyle(GUI.skin.label) { richText = true });
