@@ -170,6 +170,19 @@ Shader "SupraNova/CozyFluidSand"
                     float rfade = _Ripple * saturate(wet + under) * (0.4 + 0.6 * Noise3(float3(rq * 0.4, 4.0))) * saturate(1.0 - fwidth(ph) * 0.45);
                     n = normalize(n + float3(-cos(ph) * 0.35, 0, -cos(ph)) * 0.06 * rfade);
                     c *= 1.0 - 0.06 * rfade * (0.5 + 0.5 * sin(ph));
+                    // grain: sand-grain normal noise + albedo variation + tiny glints, faded when grains are sub-pixel
+                    float3 gp = pw * 38.0;
+                    float g0 = Noise3(gp), ge = 0.35;
+                    float3 gg = float3(Noise3(gp + float3(ge, 0, 0)) - g0, Noise3(gp + float3(0, ge, 0)) - g0, Noise3(gp + float3(0, 0, ge)) - g0) / ge;
+                    float gfade = saturate(1.0 - length(fwidth(gp)) * 0.35);
+                    n = normalize(n - gg * 0.22 * gfade);
+                    float coarse = Noise3(pw * 9.0);
+                    c *= 1.0 + ((g0 - 0.5) * 0.16 * gfade + (coarse - 0.5) * 0.08);
+                    gloss = max(gloss, step(0.93, Hash21(floor(pw.xz * 60.0))) * 0.35 * gfade);   // sparkling grains
+                    // faint wind micro-ripples on dry sand (the raked ridges themselves are real geometry)
+                    float mph = dot(pw.xz, float2(0.62, 0.78)) * 11.0 + Noise3(float3(pw.xz * 0.8, 2.0)) * 5.0;
+                    float mfade = (1.0 - saturate(wet + under)) * saturate(1.0 - fwidth(mph) * 0.5) * (0.4 + 0.6 * Noise3(float3(pw.xz * 0.5, 8.0)));
+                    n = normalize(n + float3(-cos(mph) * 0.62, 0, -cos(mph) * 0.78) * 0.05 * mfade);
                     albedo = c * _Brightness;
                 }
 

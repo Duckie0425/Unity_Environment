@@ -38,7 +38,19 @@ namespace SupraNova.CozyBeach.EditorTools
         {
             float s = LandS(x, z);
             float n = (Mathf.PerlinNoise(x * 0.3f + 11.3f, z * 0.3f + 4.7f) - 0.5f) * 0.08f;
-            if (s >= 0f) return 0.42f * SS(0f, 3.5f, s) + n * SS(0f, 2f, s) + 0.05f * SS(6f, 20f, s) * Mathf.Sin(x * 0.25f + z * 0.2f);
+            if (s >= 0f)
+            {
+                float h = 0.42f * SS(0f, 3.5f, s) + n * SS(0f, 2f, s) + 0.05f * SS(6f, 20f, s) * Mathf.Sin(x * 0.25f + z * 0.2f);
+                // long wavy ridges across the beach (Sandcastle's raked / wind lines), ~1.1 apart, ~4 cm high
+                float warp = Mathf.PerlinNoise(x * 0.12f + 3f, z * 0.12f + 9f) * 6f + Mathf.PerlinNoise(x * 0.45f, z * 0.45f + 4f) * 1.1f;
+                float ph = (x * 0.55f + z * 0.84f) * 5.7f + warp;
+                float ridge = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(ph), 2.2f);
+                float land = SS(0.8f, 3.2f, s);
+                h += 0.045f * ridge * land * (0.55f + 0.45f * Mathf.PerlinNoise(x * 0.2f + 30f, z * 0.2f));
+                // soft dunes / mounds further back
+                h += 0.22f * SS(3f, 9f, s) * (Mathf.PerlinNoise(x * 0.09f + 7f, z * 0.09f + 1f) - 0.4f);
+                return h;
+            }
             return -1.5f * Mathf.Pow(Mathf.Clamp01(-s / 15f), 1.15f) - 0.08f * (1f - Mathf.Exp(s * 0.9f)) + n * 0.5f;
         }
 

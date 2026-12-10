@@ -53,7 +53,7 @@ float _DryTime;           // seconds for wet sand to dry
 float _FoamGen, _FoamFront, _FoamLife;
 float4 _Brush;            // x, z (world), radius, strength
 float4 _BrushDir;         // xy = pointer velocity over the water (world units / s), for the Push tool
-int _BrushMode;           // 0 none, 1 dig, 2 pile, 3 smooth, 4 add water, 5 remove water, 6 push
+int _BrushMode;           // 0 none, 1 dig, 2 pile, 3 smooth / roller, 4 add water, 5 remove water, 6 push, 7 draw
 float4 _Rect;             // x0, z0, sizeX, sizeZ
 
 int2 Cl(int2 p) { return int2(clamp(p.x, 0, _NX - 1), clamp(p.y, 0, _NY - 1)); }
@@ -241,7 +241,15 @@ void KSand(uint3 id : SV_DispatchThreadID)
     float s = _Brush.w * _Dt;
     if (_BrushMode == 1) t -= s * bw * 2.5;
     else if (_BrushMode == 2) t += s * bw * 2.5;
-    else if (_BrushMode == 3) t = lerp(t, avg, saturate(s * bw * 6.0));
+    else if (_BrushMode == 3) t = lerp(t, avg, saturate(s * bw * 20.0));   // roller: presses a smooth strip
+    else if (_BrushMode == 7)
+    {
+        // finger / stick drawing: a narrow groove with sand pushed up on both sides, never deeper than ~6 cm
+        float u = bd / max(_Brush.z, 1e-3);
+        float groove = exp(-u * u * 6.0), rim = exp(-(u - 0.75) * (u - 0.75) * 30.0);
+        if (t > avg - 0.06) t -= s * groove * 0.35;
+        if (t < avg + 0.025) t += s * rim * 0.12;
+    }
     t = clamp(t, -2.6, 3.0);
     _T2[c] = t;
 }

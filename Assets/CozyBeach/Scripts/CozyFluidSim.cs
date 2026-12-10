@@ -3,7 +3,7 @@
 //
 // Play mode controls (WaterLab):
 //   LMB drag        use the current tool on the sand / water under the pointer
-//   1 Push water (drag through it)  2 Dig  3 Pile  4 Smooth  5 Pour water  6 Drain water
+//   1 Push water  2 Draw lines in the sand  3 Dig  4 Pile  5 Smooth (sand roller)  6 Pour water  7 Drain water
 //   - / =           brush smaller / bigger
 //   B               call a big wave        R  reset the beach        Tab  show / hide the panel
 // Alt+drag, RMB and MMB stay with the camera (CozyWorldViewer), and the sun arc keeps its handles.
@@ -18,7 +18,7 @@ namespace SupraNova.CozyBeach
     [ExecuteAlways]
     public class CozyFluidSim : MonoBehaviour
     {
-        public enum Tool { Push, Dig, Pile, Smooth, Pour, Drain }
+        public enum Tool { Push, Draw, Dig, Pile, Smooth, Pour, Drain }
 
         [Header("Setup (filled by the builder)")]
         public ComputeShader compute;
@@ -273,11 +273,12 @@ namespace SupraNova.CozyBeach
             if (kb != null)
             {
                 if (kb.digit1Key.wasPressedThisFrame) tool = Tool.Push;
-                if (kb.digit2Key.wasPressedThisFrame) tool = Tool.Dig;
-                if (kb.digit3Key.wasPressedThisFrame) tool = Tool.Pile;
-                if (kb.digit4Key.wasPressedThisFrame) tool = Tool.Smooth;
-                if (kb.digit5Key.wasPressedThisFrame) tool = Tool.Pour;
-                if (kb.digit6Key.wasPressedThisFrame) tool = Tool.Drain;
+                if (kb.digit2Key.wasPressedThisFrame) tool = Tool.Draw;
+                if (kb.digit3Key.wasPressedThisFrame) tool = Tool.Dig;
+                if (kb.digit4Key.wasPressedThisFrame) tool = Tool.Pile;
+                if (kb.digit5Key.wasPressedThisFrame) tool = Tool.Smooth;
+                if (kb.digit6Key.wasPressedThisFrame) tool = Tool.Pour;
+                if (kb.digit7Key.wasPressedThisFrame) tool = Tool.Drain;
                 if (kb.minusKey.wasPressedThisFrame) brushRadius = Mathf.Max(0.2f, brushRadius * 0.8f);
                 if (kb.equalsKey.wasPressedThisFrame) brushRadius = Mathf.Min(3f, brushRadius * 1.25f);
                 if (kb.bKey.wasPressedThisFrame) BigWave();
@@ -297,8 +298,8 @@ namespace SupraNova.CozyBeach
             hadCursor = cursorValid; lastCursor = p;
             cursorWorld = p;
             if (!cursorValid || alt || CozySunArc.Dragging || !lmb) return;
-            brush = new Vector4(p.x, p.z, brushRadius, brushStrength);
-            brushMode = tool == Tool.Push ? 6 : tool == Tool.Dig ? 1 : tool == Tool.Pile ? 2 : tool == Tool.Smooth ? 3 : tool == Tool.Pour ? 4 : 5;
+            brush = new Vector4(p.x, p.z, tool == Tool.Draw ? Mathf.Min(brushRadius, 0.3f) : brushRadius, brushStrength);
+            brushMode = tool == Tool.Push ? 6 : tool == Tool.Draw ? 7 : tool == Tool.Dig ? 1 : tool == Tool.Pile ? 2 : tool == Tool.Smooth ? 3 : tool == Tool.Pour ? 4 : 5;
         }
 
         // ---------- meshes: a vertex per cell + a skirt so the tile shows its sides ----------
@@ -359,7 +360,7 @@ namespace SupraNova.CozyBeach
         }
 
         // ---------- panel ----------
-        Rect panelRect = new Rect(12, 12, 300, 470);
+        Rect panelRect = new Rect(12, 12, 340, 500);
         bool overPanel(Vector2 mouse) { return showPanel && panelRect.Contains(new Vector2(mouse.x, Screen.height - mouse.y)); }
 
         void OnGUI()
@@ -368,7 +369,7 @@ namespace SupraNova.CozyBeach
             if (!showPanel) { GUI.Label(new Rect(12, 12, 300, 22), "Tab: WaterLab panel"); return; }
             GUILayout.BeginArea(panelRect, GUI.skin.box);
             GUILayout.Label("<b>WaterLab</b>  (Tab hides)", new GUIStyle(GUI.skin.label) { richText = true });
-            tool = (Tool)GUILayout.Toolbar((int)tool, new[] { "Push", "Dig", "Pile", "Smooth", "Pour", "Drain" });
+            tool = (Tool)GUILayout.Toolbar((int)tool, new[] { "Push", "Draw", "Dig", "Pile", "Roll", "Pour", "Drain" });
             Slider("Brush size", ref brushRadius, 0.2f, 3f);
             Slider("Brush strength", ref brushStrength, 0.5f, 12f);
             GUILayout.Space(4);
@@ -385,7 +386,7 @@ namespace SupraNova.CozyBeach
             if (GUILayout.Button("Big wave (B)")) BigWave();
             if (GUILayout.Button("Reset (R)")) ResetBeach();
             GUILayout.EndHorizontal();
-            GUILayout.Label("1-6 tools, -/= brush size, LMB use tool");
+            GUILayout.Label("1-7 tools, -/= brush size, LMB use tool");
             GUILayout.EndArea();
         }
 
