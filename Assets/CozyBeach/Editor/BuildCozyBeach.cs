@@ -19,7 +19,7 @@ namespace SupraNova.CozyBeach.EditorTools
     [InitializeOnLoad]
     public static partial class BuildCozyBeach
     {
-        const string Version = "version=6.4-backdrop";
+        const string Version = "version=6.5-shelf";
         const string Root = "Assets/CozyBeach";
         const string BeachScenePath = Root + "/CozyBeach.unity";
         const string IslandScenePath = Root + "/CozyIsland.unity";
@@ -28,7 +28,7 @@ namespace SupraNova.CozyBeach.EditorTools
         const string MatDir = Root + "/Materials";
         const string MeshDir = Root + "/Meshes";
         const string ShaderDir = Root + "/Shaders";
-        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.4-backdrop";
+        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.5-shelf";
 
         static float TX0 = -21f, TX1 = 21f, TZ0 = -12f, TZ1 = 12f;
         static int NX = 126, NZ = 72;
@@ -467,6 +467,15 @@ namespace SupraNova.CozyBeach.EditorTools
             float finger = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(z * 1.05f - x * 0.45f + fn * 3.2f)), 3f);
             finger *= SS(0.25f, 0.6f, Mathf.PerlinNoise(x * 0.18f + 7f, z * 0.18f + 2f));
             h = Mathf.Lerp(h, -0.22f + 0.08f * fn - 0.3f * (1f - finger), finger * zone * 0.85f);
+            // Sandcastle-style two-step sea floor: a wide, flat, see-through shallow shelf, then a wavy
+            // ledge that drops sharply into deep blue water (where the coral and sea grass live)
+            if (s < 0f)
+            {
+                float ledge = -7.6f - 1.2f * Mathf.Sin(z * 0.33f + 0.6f) - 2.2f * (Mathf.PerlinNoise(z * 0.12f + 3f, x * 0.05f + 8f) - 0.5f);
+                float shelf = Mathf.Max(h, -0.42f + 0.06f * (fn - 0.5f));
+                float deep = -1.75f + 0.25f * (Mathf.PerlinNoise(x * 0.2f + 21f, z * 0.2f + 5f) - 0.5f);
+                h = Mathf.Lerp(shelf, deep, SS(ledge + 0.4f, ledge - 0.9f, s));
+            }
             // castle islands out in the water
             foreach (var isl in Islands)
             {
@@ -1259,6 +1268,14 @@ namespace SupraNova.CozyBeach.EditorTools
                 st.sandDry = SeedHex("E8AC82"); st.sandPale = SeedHex("ECB88E"); st.sandDamp = SeedHex("CC9A70"); st.sandWet = SeedHex("A07650");
                 st.notes += " [v3] Solid saturated turquoise water, golden (not orange) low sun, softer sand.";
                 st.favorite = true;
+                EditorUtility.SetDirty(st);
+            }
+            // [v4]: tuned for the two-step floor; the shelf stays pale and see-through, and only past the ledge does it turn deep blue
+            if (st != null && !st.notes.Contains("[v4]"))
+            {
+                st.waterShallow = SeedHex("9EDCCC"); st.waterMid = SeedHex("34B4B0"); st.waterDeep = SeedHex("1C7E9A");
+                st.shallowAlpha = 0.08f; st.deepAlpha = 0.8f; st.deepDepth = 1.5f;
+                st.notes += " [v4] Pale see-through shelf, blue past the drop-off (Sandcastle video 2).";
                 EditorUtility.SetDirty(st);
             }
             AssetDatabase.SaveAssets();
