@@ -1,0 +1,49 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 861506b2c96e99a45b94f67578e03a0d, type: 3}
+  m_Name: Starter Beach - Warm
+  m_EditorClassIdentifier: Assembly-CSharp::SupraNova.CozyBeach.CozyLook
+  biome: 0
+  status: 0
+  rating: 0
+  favorite: 1
+  notes: 'Target: Reference/starter_beach.png. Warmer, more orange sand (ref H28 S44) and deeper green-teal water (ref #267F68). [v2] Solid saturated turquoise water, golden low sun, warm haze. [v3] Solid saturated turquoise water, golden (not orange) low sun, softer sand.'
+  reference: {fileID: 0}
+  lastRender: 
+  sandDry: {r: 0.9098039, g: 0.6745098, b: 0.50980395, a: 1}
+  sandPale: {r: 0.9254902, g: 0.72156864, b: 0.5568628, a: 1}
+  sandDamp: {r: 0.8, g: 0.6039216, b: 0.4392157, a: 1}
+  sandWet: {r: 0.627451, g: 0.4627451, b: 0.3137255, a: 1}
+  sandShallow: {r: 0.8392157, g: 0.6431373, b: 0.47843137, a: 1}
+  sandDeep: {r: 0.65882355, g: 0.50980395, b: 0.36078432, a: 1}
+  waterShallow: {r: 0.49411765, g: 0.8392157, b: 0.7764706, a: 1}
+  waterMid: {r: 0.17254902, g: 0.7058824, b: 0.6509804, a: 1}
+  waterDeep: {r: 0.07058824, g: 0.54901963, b: 0.50980395, a: 1}
+  waterGreen: {r: 0.36078432, g: 0.79607844, b: 0.6117647, a: 1}
+  greenAmount: 0.05
+  shallowAlpha: 0.12
+  deepAlpha: 0.72
+  deepDepth: 0.9
+  refraction: 0.025
+  foamWidth: 0.085
+  waveLines: 0.95
+  foliageTint: {r: 1, g: 1, b: 1, a: 1}
+  foliageSaturation: 1
+  sunTint: {r: 1, g: 0.91764706, b: 0.8235294, a: 1}
+  fogTint: {r: 1, g: 1, b: 1, a: 1}
+  exposure: -0.05
+  contrast: 8
+  saturation: -4
+  temperature: 3
+  windStrength: 0.35
+  windDirection: 60
+  windSpeed: 1

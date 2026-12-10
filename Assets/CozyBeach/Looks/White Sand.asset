@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 861506b2c96e99a45b94f67578e03a0d, type: 3}
+  m_Name: White Sand
+  m_EditorClassIdentifier: Assembly-CSharp::SupraNova.CozyBeach.CozyLook
+  biome: 0
+  status: 0
+  rating: 0
+  favorite: 0
+  notes: Pale white sand (low saturation) with clear turquoise water - tropical white-beach style.
+  reference: {fileID: 0}
+  lastRender: 
+  sandDry: {r: 0.9490196, g: 0.8862745, b: 0.80784315, a: 1}
+  sandPale: {r: 0.9647059, g: 0.91764706, b: 0.85490197, a: 1}
+  sandDamp: {r: 0.84705883, g: 0.7764706, b: 0.68235296, a: 1}
+  sandWet: {r: 0.65882355, g: 0.5882353, b: 0.5019608, a: 1}
+  sandShallow: {r: 0.8862745, g: 0.83137256, b: 0.7529412, a: 1}
+  sandDeep: {r: 0.72156864, g: 0.65882355, b: 0.5647059, a: 1}
+  waterShallow: {r: 0.69803923, g: 0.9411765, b: 0.91764706, a: 1}
+  waterMid: {r: 0.23529412, g: 0.78431374, b: 0.8, a: 1}
+  waterDeep: {r: 0.078431375, g: 0.53333336, b: 0.6431373, a: 1}
+  waterGreen: {r: 0.36078432, g: 0.79607844, b: 0.6117647, a: 1}
+  greenAmount: 0
+  shallowAlpha: 0.06
+  deepAlpha: 0.32
+  deepDepth: 1.6
+  refraction: 0.025
+  foamWidth: 0.085
+  waveLines: 0.95
+  foliageTint: {r: 1, g: 1, b: 1, a: 1}
+  foliageSaturation: 1
+  sunTint: {r: 1, g: 1, b: 1, a: 1}
+  fogTint: {r: 1, g: 1, b: 1, a: 1}
+  exposure: -0.12
+  contrast: 12
+  saturation: 4
+  temperature: 1

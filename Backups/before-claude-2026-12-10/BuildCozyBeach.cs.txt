@@ -1,0 +1,1954 @@
+// SupraNova - Cozy Beach diorama builder v3 (art-style milestone, no gameplay, no terrain editing tools).
+// Style rules: see Assets/CozyBeach/ART_DIRECTION.md (smooth, rounded, inflated, stylized-realistic).
+// Menu: SupraNova > Build Cozy Beach Scene        rebuilds the scene + renders day / dusk / night previews
+//       SupraNova > Lighting > Day | Dusk | Night  switches the mode and re-renders that preview
+//       SupraNova > Render Cozy Beach Preview      re-renders the current mode's preview
+// Auto: builds once per editor session when Preview/cozy_beach_status.txt does not say the current version.
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using SupraNova.CozyBeach;
+
+namespace SupraNova.CozyBeach.EditorTools
+{
+    [InitializeOnLoad]
+    public static class BuildCozyBeach
+    {
+        const string Version = "version=3.4d";
+        const string Root = "Assets/CozyBeach";
+        const string ScenePath = Root + "/CozyBeach.unity";
+        const string MatDir = Root + "/Materials";
+        const string MeshDir = Root + "/Meshes";
+        const string ShaderDir = Root + "/Shaders";
+        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v3.4d";
+
+        const float TX0 = -14f, TX1 = 14f, TZ0 = -11f, TZ1 = 11f;
+        const int NX = 84, NZ = 66;
+        const float BaseY = -3f;
+
+        static double waitStart;
+        static readonly List<string> notes = new List<string>();
+        static readonly Dictionary<string, Mesh> meshCache = new Dictionary<string, Mesh>();
+        static readonly Dictionary<string, Material> matCache = new Dictionary<string, Material>();
+        static readonly List<Vector4> placed = new List<Vector4>();
+        static readonly List<Vector4> waterRocks = new List<Vector4>();
+        static readonly List<GameObject> nightLights = new List<GameObject>();
+        static Shader litShader;
+        static bool litIsCustom;
+        static string lastWaterKind = "";
+        static System.Random rng;
+        static Transform propsRoot, underRoot, shadowRoot;
+
+        static string PreviewDir { get { return Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Preview"); } }
+        static string StatusPath { get { return Path.Combine(PreviewDir, "cozy_beach_status.txt"); } }
+
+        static BuildCozyBeach()
+        {
+            if (Application.isBatchMode) return;
+            if (SessionState.GetBool(AutoKey, false)) return;
+            if (File.Exists(StatusPath) && File.ReadAllText(StatusPath).Contains(Version)) return;
+            SessionState.SetBool(AutoKey, true);
+            EditorApplication.delayCall += () =>
+            {
+                waitStart = EditorApplication.timeSinceStartup;
+                EditorApplication.update += WaitThenAutoBuild;
+            };
+        }
+
+        static void WaitThenAutoBuild()
+        {
+            double waited = EditorApplication.timeSinceStartup - waitStart;
+            if (EditorApplication.isPlayingOrWillChangePlaymode) { EditorApplication.update -= WaitThenAutoBuild; return; }
+            if ((EditorApplication.isCompiling || EditorApplication.isUpdating) && waited < 180.0) return;
+            if (waited < 2.0) return;
+            EditorApplication.update -= WaitThenAutoBuild;
+            Debug.Log("[CozyBeach] New builder version detected: rebuilding the cozy beach diorama.");
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            {
+                Debug.Log("[CozyBeach] Auto-build skipped. Use SupraNova > Build Cozy Beach Scene.");
+                return;
+            }
+            BuildAndPreview();
+        }
+
+        [MenuItem("SupraNova/Build Cozy Beach Scene", false, 0)]
+        public static void BuildMenu()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            BuildAndPreview();
+        }
+
+        [MenuItem("SupraNova/Render Cozy Beach Preview", false, 1)]
+        public static void RenderMenu()
+        {
+            var lm = Object.FindFirstObjectByType<CozyLightingMode>();
+            RenderPreview(PreviewName(lm != null ? lm.mode : CozyMode.Day));
+        }
+
+        [MenuItem("SupraNova/Lighting/Day", false, 20)] public static void ModeDay() { SwitchMode(CozyMode.Day); }
+        [MenuItem("SupraNova/Lighting/Dusk", false, 21)] public static void ModeDusk() { SwitchMode(CozyMode.Dusk); }
+        [MenuItem("SupraNova/Lighting/Night", false, 22)] public static void ModeNight() { SwitchMode(CozyMode.Night); }
+
+        static void SwitchMode(CozyMode m)
+        {
+            var lm = Object.FindFirstObjectByType<CozyLightingMode>();
+            if (lm == null) { Debug.LogWarning("[CozyBeach] No Lighting Mode object in this scene. Run SupraNova > Build Cozy Beach Scene first."); return; }
+            lm.SetMode(m);
+            EditorUtility.SetDirty(lm);
+            EditorSceneManager.MarkSceneDirty(lm.gameObject.scene);
+            SceneView.RepaintAll();
+            RenderPreview(PreviewName(m));
+        }
+
+        static string PreviewName(CozyMode m)
+        {
+            return m == CozyMode.Dusk ? "cozy_beach_dusk.png" : m == CozyMode.Night ? "cozy_beach_night.png" : "cozy_beach_preview.png";
+        }
+
+        public static void BuildAndPreview()
+        {
+            notes.Clear();
+            try
+            {
+                BuildScene();
+                var lm = Object.FindFirstObjectByType<CozyLightingMode>();
+                if (lm != null)
+                {
+                    lm.SetMode(CozyMode.Dusk); RenderPreview(PreviewName(CozyMode.Dusk));
+                    lm.SetMode(CozyMode.Night); RenderPreview(PreviewName(CozyMode.Night));
+                    lm.SetMode(CozyMode.Day); RenderPreview(PreviewName(CozyMode.Day));
+                    EditorSceneManager.SaveScene(lm.gameObject.scene, ScenePath);
+                }
+                else RenderPreview(PreviewName(CozyMode.Day));
+            }
+            catch (System.Exception e)
+            {
+                notes.Add("BUILD EXCEPTION: " + e);
+                Debug.LogError("[CozyBeach] Build failed: " + e);
+            }
+            WriteStatus();
+        }
+
+        // ================================================================ scene
+        public static void BuildScene()
+        {
+            EnsureFolder(Root); EnsureFolder(MatDir); EnsureFolder(MeshDir);
+            meshCache.Clear(); matCache.Clear(); placed.Clear(); waterRocks.Clear(); nightLights.Clear();
+            rng = new System.Random(42);
+
+            ConfigureUrpAsset();
+
+            litShader = Shader.Find("SupraNova/CozyLit");
+            litIsCustom = litShader != null && !ShaderUtil.ShaderHasError(litShader);
+            if (!litIsCustom)
+            {
+                notes.Add("CozyLit missing or has errors -> using URP/Lit (no vertex colours / noise / caustics).");
+                litShader = Shader.Find("Universal Render Pipeline/Lit");
+            }
+
+            Shader waterShader = PickWaterShader(out lastWaterKind);
+            Material waterMat = GetOrCreateMat("Water", waterShader);
+
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            RenderSettings.skybox = null;
+
+            // Key sun (warm, lowish), horizon fill (no shadows)
+            var sunGo = new GameObject("Warm Sun");
+            var sun = sunGo.AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 0.8f;
+            sun.shadowBias = 0.04f;
+            sun.shadowNormalBias = 0.35f;
+            sun.shadowResolution = UnityEngine.Rendering.LightShadowResolution.VeryHigh;
+            var fillGo = new GameObject("Horizon Fill");
+            var fill = fillGo.AddComponent<Light>();
+            fill.type = LightType.Directional;
+            fill.shadows = LightShadows.None;
+
+            // Diorama tile
+            var tile = new GameObject("Beach Tile").transform;
+            Part("Sand Ground", tile, SaveMesh(BuildSandMesh(), "V3_SandGround"), SandMat(), Vector3.zero, Vector3.zero, Vector3.one);
+            Part("Tile Sides", tile, SaveMesh(BuildSkirt(), "V3_TileSides"), Mat("D2A56C", "sand"), Vector3.zero, Vector3.zero, Vector3.one);
+            Part("Tile Rim", tile, CachedMesh("RimSlab", () => MeshRoundedBox(0.12f, 12)), Mat("F5EBDC", "plastic"), new Vector3(0f, BaseY - 0.25f, 0f), Vector3.zero, new Vector3(TX1 - TX0 + 1.4f, 0.5f, TZ1 - TZ0 + 1.4f));
+
+            var water = Part("Water", tile, SaveMesh(BuildWaterMesh(), "V3_WaterSurface"), waterMat, Vector3.zero, Vector3.zero, Vector3.one);
+            water.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            water.GetComponent<MeshRenderer>().receiveShadows = false;
+            var waterSides = Part("Water Sides", tile, SaveMesh(BuildWaterSides(), "V3_WaterSides"), waterMat, Vector3.zero, Vector3.zero, Vector3.one);
+            waterSides.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+
+            BuildProps();
+
+            if (waterShader != null && waterShader.name == "SupraNova/CozyWaterHLSL")
+            {
+                SetupWater(waterMat);
+                for (int i = 0; i < 6; i++)
+                    waterMat.SetVector("_Rock" + i, i < waterRocks.Count ? waterRocks[i] : new Vector4(0f, 0f, -1f, 0f));
+            }
+            EditorUtility.SetDirty(waterMat);
+
+            // Post: neutral tonemap, gentle bloom (night glow), more contrast + saturation, slight warm grade
+            var volGo = new GameObject("Cozy Post Volume");
+            var vol = volGo.AddComponent<Volume>();
+            vol.isGlobal = true;
+            vol.sharedProfile = BuildVolumeProfile();
+
+            // Camera: closer, high three-quarter diorama view from the front-left
+            var camGo = new GameObject("Main Camera");
+            camGo.tag = "MainCamera";
+            var cam = camGo.AddComponent<Camera>();
+            cam.fieldOfView = 34f;
+            cam.nearClipPlane = 0.5f;
+            cam.farClipPlane = 200f;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            camGo.transform.position = new Vector3(-17f, 21f, -21f);
+            camGo.transform.LookAt(new Vector3(0.8f, -0.6f, 0.6f));
+            var acd = cam.GetUniversalAdditionalCameraData();
+            acd.renderPostProcessing = true;
+            acd.requiresDepthTexture = true;
+            acd.requiresColorTexture = true;
+            acd.renderShadows = true;
+            acd.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            acd.antialiasingQuality = AntialiasingQuality.High;
+            cam.allowMSAA = true;
+            camGo.AddComponent<AudioListener>();
+
+            // Lighting mode controller
+            var lmGo = new GameObject("Lighting Mode");
+            var lm = lmGo.AddComponent<CozyLightingMode>();
+            lm.sun = sun;
+            lm.horizonFill = fill;
+            lm.targetCamera = cam;
+            lm.nightLights = nightLights.ToArray();
+            lm.SetMode(CozyMode.Day);
+
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            AssetDatabase.SaveAssets();
+            notes.Add("Scene saved: " + ScenePath + " (water rocks with foam rings: " + waterRocks.Count + ", night lights: " + nightLights.Count + ")");
+            Debug.Log("[CozyBeach] Diorama v3 built (water: " + lastWaterKind + ").");
+        }
+
+        static void ConfigureUrpAsset()
+        {
+            RenderPipelineAsset rp = GraphicsSettings.currentRenderPipeline;
+            if (rp == null) rp = QualitySettings.renderPipeline;
+            if (rp == null) { notes.Add("No URP asset found."); return; }
+            var so = new SerializedObject(rp);
+            SetBool(so, "m_RequireDepthTexture", true);
+            SetBool(so, "m_RequireOpaqueTexture", true);
+            SetBool(so, "m_MainLightShadowsSupported", true);
+            SetBool(so, "m_SoftShadowsSupported", true);
+            SetInt(so, "m_ShadowCascadeCount", 4);
+            SetInt(so, "m_MainLightShadowmapResolution", 4096);
+            SetFloat(so, "m_ShadowDistance", 70f);
+            SetInt(so, "m_AdditionalLightsRenderingMode", 1);
+            SetInt(so, "m_AdditionalLightsPerObjectLimit", 8);
+            SetBool(so, "m_AdditionalLightShadowsSupported", false);
+            SetInt(so, "m_MSAA", 4);
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(rp);
+            notes.Add("URP asset '" + rp.name + "': depth+opaque textures on, MSAA 4x, soft shadows, 4 cascades, 4096 shadowmap, 70 shadow distance, per-pixel additional lights.");
+            TryAddSsao(so);
+        }
+
+        static void SetBool(SerializedObject so, string n, bool v) { var p = so.FindProperty(n); if (p != null) p.boolValue = v; else notes.Add("URP property not found: " + n); }
+        static void SetInt(SerializedObject so, string n, int v) { var p = so.FindProperty(n); if (p != null) p.intValue = v; else notes.Add("URP property not found: " + n); }
+        static void SetFloat(SerializedObject so, string n, float v) { var p = so.FindProperty(n); if (p != null) p.floatValue = v; else notes.Add("URP property not found: " + n); }
+
+        static void TryAddSsao(SerializedObject rpSo)
+        {
+            try
+            {
+                var list = rpSo.FindProperty("m_RendererDataList");
+                if (list == null || list.arraySize == 0) { notes.Add("SSAO: no renderer data list."); return; }
+                var idxProp = rpSo.FindProperty("m_DefaultRendererIndex");
+                int idx = idxProp != null ? Mathf.Clamp(idxProp.intValue, 0, list.arraySize - 1) : 0;
+                var data = list.GetArrayElementAtIndex(idx).objectReferenceValue as ScriptableRendererData;
+                if (data == null) { notes.Add("SSAO: renderer data not found."); return; }
+                ScriptableRendererFeature feat = null;
+                foreach (var f in data.rendererFeatures)
+                    if (f != null && f.GetType().Name == "ScreenSpaceAmbientOcclusion") feat = f;
+                if (feat == null)
+                {
+                    var type = typeof(ScriptableRendererFeature).Assembly.GetType("UnityEngine.Rendering.Universal.ScreenSpaceAmbientOcclusion");
+                    if (type == null) { notes.Add("SSAO: feature type not found."); return; }
+                    feat = (ScriptableRendererFeature)ScriptableObject.CreateInstance(type);
+                    feat.name = "ScreenSpaceAmbientOcclusion";
+                    AssetDatabase.AddObjectToAsset(feat, data);
+                    data.rendererFeatures.Add(feat);
+                    string guid; long lid;
+                    var dso = new SerializedObject(data);
+                    var map = dso.FindProperty("m_RendererFeatureMap");
+                    if (map != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(feat, out guid, out lid))
+                    {
+                        map.arraySize++;
+                        map.GetArrayElementAtIndex(map.arraySize - 1).longValue = lid;
+                        dso.ApplyModifiedPropertiesWithoutUndo();
+                    }
+                    notes.Add("SSAO renderer feature added to '" + data.name + "'.");
+                }
+                else notes.Add("SSAO renderer feature already present on '" + data.name + "'.");
+                var fso = new SerializedObject(feat);
+                var pI = fso.FindProperty("m_Settings.Intensity"); if (pI != null) pI.floatValue = 0.9f;
+                var pR = fso.FindProperty("m_Settings.Radius"); if (pR != null) pR.floatValue = 0.35f;
+                var pD = fso.FindProperty("m_Settings.DirectLightingStrength"); if (pD != null) pD.floatValue = 0.35f;
+                fso.ApplyModifiedPropertiesWithoutUndo();
+                feat.SetActive(true);
+                data.SetDirty();
+                EditorUtility.SetDirty(data);
+                AssetDatabase.SaveAssets();
+            }
+            catch (System.Exception e) { notes.Add("SSAO add failed: " + e.Message); }
+        }
+
+        static Shader PickWaterShader(out string kind)
+        {
+            var h = Shader.Find("SupraNova/CozyWaterHLSL");
+            if (h != null && !ShaderUtil.ShaderHasError(h)) { kind = "HLSL (SupraNova/CozyWaterHLSL v3, smooth glass/refraction)"; return h; }
+            var sg = AssetDatabase.LoadAssetAtPath<Shader>(ShaderDir + "/CozyWater.shadergraph");
+            if (sg != null && !ShaderUtil.ShaderHasError(sg)) { kind = "Shader Graph v1 fallback (HLSL v3 had errors)"; return sg; }
+            kind = "URP Unlit placeholder";
+            return Shader.Find("Universal Render Pipeline/Unlit");
+        }
+
+        static VolumeProfile BuildVolumeProfile()
+        {
+            string path = Root + "/CozyBeachVolume.asset";
+            if (AssetDatabase.LoadAssetAtPath<VolumeProfile>(path) != null) AssetDatabase.DeleteAsset(path);
+            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, path);
+            var tone = profile.Add<Tonemapping>(true); tone.mode.Override(TonemappingMode.Neutral);
+            var bloom = profile.Add<Bloom>(true);
+            bloom.intensity.Override(0.5f); bloom.threshold.Override(1.15f); bloom.clamp.Override(6f); bloom.scatter.Override(0.7f); bloom.tint.Override(Hex("FFF1E2"));
+            var ca = profile.Add<ColorAdjustments>(true);
+            ca.postExposure.Override(0.0f); ca.contrast.Override(18f); ca.saturation.Override(20f); ca.colorFilter.Override(Hex("FFF7EE"));
+            var wb = profile.Add<WhiteBalance>(true); wb.temperature.Override(5f);
+            var vig = profile.Add<Vignette>(true); vig.intensity.Override(0.2f); vig.smoothness.Override(0.55f); vig.color.Override(Hex("4A3428"));
+            foreach (var c in profile.components) AssetDatabase.AddObjectToAsset(c, profile);
+            EditorUtility.SetDirty(profile);
+            AssetDatabase.SaveAssets();
+            return profile;
+        }
+
+        // ================================================================ terrain shape (static, no editing tools)
+        static float LandS(float x, float z)
+        {
+            return -(x * 0.85f + z * 0.2f) + 2f + 1.0f * Mathf.Sin(z * 0.5f + 1f) + 0.5f * Mathf.Sin(z * 1.1f + x * 0.3f);
+        }
+
+        static float SS(float e0, float e1, float x) { float t = Mathf.Clamp01((x - e0) / (e1 - e0)); return t * t * (3f - 2f * t); }
+
+        static float SandHeight(float x, float z)
+        {
+            float s = LandS(x, z);
+            float h = s > 0f ? 0.9f * (1f - Mathf.Exp(-s * 0.35f)) : -2.4f * (1f - Mathf.Exp(s * 0.3f));
+            float land = Mathf.Clamp01(s * 0.5f);
+            h += land * (0.22f * Mathf.Sin(x * 0.45f + 0.4f) * Mathf.Cos(z * 0.38f) + 0.7f * SS(3f, 11f, z));
+            // rounded sand ridges / sandbars cutting into the shallow water
+            float sea = Mathf.Clamp01(-s * 0.6f);
+            float k = s + 3.4f + 0.8f * Mathf.Sin(z * 0.3f);
+            float bar = Mathf.Exp(-(k * k) / 1.4f) * (0.6f + 0.4f * Mathf.Sin(z * 0.35f + 0.8f));
+            h += 1.0f * bar * sea;
+            h += (Mathf.PerlinNoise(x * 0.35f + 11.3f, z * 0.35f + 4.7f) - 0.5f) * 0.22f;
+            return h;
+        }
+
+        static Vector3 Ground(float x, float z, float yOff) { return new Vector3(x, SandHeight(x, z) + yOff, z); }
+
+        static float ShoreX(float z, float targetH)
+        {
+            for (float x = TX0; x <= TX1; x += 0.05f)
+                if (SandHeight(x, z) <= targetH) return x;
+            return TX1;
+        }
+
+        static Color SandColor(float x, float z, float h)
+        {
+            Color dry = Hex("E8C287"), pale = Hex("F0D29C"), damp = Hex("D8A766"), wet = Hex("B07A45"), shallow = Hex("D6B47A"), deep = Hex("A88B62");
+            Color c;
+            if (h > 0.45f) c = Color.Lerp(dry, pale, Mathf.PerlinNoise(x * 0.18f + 2f, z * 0.18f + 7f));
+            else if (h > 0.12f) c = Color.Lerp(damp, dry, (h - 0.12f) / 0.33f);
+            else if (h > -0.12f) c = wet;
+            else if (h > -1.4f) c = Color.Lerp(wet, shallow, SS(-0.12f, -0.6f, h));
+            else c = Color.Lerp(shallow, deep, SS(-1.4f, -2.4f, h));
+            // dark wet-sand patches near the waterline
+            float patch = Mathf.PerlinNoise(x * 0.55f + 3.3f, z * 0.55f + 9.1f);
+            if (h > -0.1f && h < 0.8f) c = Color.Lerp(c, wet, SS(0.58f, 0.72f, patch) * 0.65f * (1f - SS(0.4f, 0.8f, h)));
+            float warm = (Mathf.PerlinNoise(x * 0.11f + 20f, z * 0.11f + 5f) - 0.5f) * 0.08f;
+            return new Color(c.r * (1f + warm), c.g, c.b * (1f - warm), 1f);
+        }
+
+        static Vector3[] GridPoints()
+        {
+            var g = new Vector3[(NX + 1) * (NZ + 1)];
+            float sx = (TX1 - TX0) / NX, sz = (TZ1 - TZ0) / NZ;
+            for (int j = 0; j <= NZ; j++)
+                for (int i = 0; i <= NX; i++)
+                {
+                    float x = TX0 + i * sx, z = TZ0 + j * sz;
+                    g[j * (NX + 1) + i] = new Vector3(x, SandHeight(x, z), z);
+                }
+            return g;
+        }
+
+        static List<int> GridTris()
+        {
+            var tris = new List<int>();
+            for (int j = 0; j < NZ; j++)
+                for (int i = 0; i < NX; i++)
+                {
+                    int a = j * (NX + 1) + i, b = a + 1, c = a + NX + 1, d = c + 1;
+                    tris.Add(a); tris.Add(c); tris.Add(b); tris.Add(b); tris.Add(c); tris.Add(d);
+                }
+            return tris;
+        }
+
+        static Mesh BuildSandMesh()
+        {
+            var g = GridPoints();
+            var cols = new Color[g.Length];
+            for (int k = 0; k < g.Length; k++) cols[k] = SandColor(g[k].x, g[k].z, g[k].y);
+            return MakeMesh(g, GridTris(), cols, null, null, "SandGround");
+        }
+
+        static Mesh BuildWaterMesh()
+        {
+            var g = GridPoints();
+            var uv = new Vector2[g.Length];
+            for (int j = 0; j <= NZ; j++)
+                for (int i = 0; i <= NX; i++)
+                {
+                    int idx = j * (NX + 1) + i;
+                    bool edge = i == 0 || j == 0 || i == NX || j == NZ;
+                    uv[idx] = new Vector2(-g[idx].y, edge ? 0f : 1f);
+                    g[idx] = new Vector3(g[idx].x, 0f, g[idx].z);
+                }
+            return MakeMesh(g, GridTris(), null, uv, null, "Water");
+        }
+
+        static List<Vector3> BoundaryPoints()
+        {
+            var pts = new List<Vector3>();
+            float sx = (TX1 - TX0) / NX, sz = (TZ1 - TZ0) / NZ;
+            for (int i = 0; i < NX; i++) pts.Add(new Vector3(TX0 + i * sx, 0f, TZ0));
+            for (int j = 0; j < NZ; j++) pts.Add(new Vector3(TX1, 0f, TZ0 + j * sz));
+            for (int i = NX; i > 0; i--) pts.Add(new Vector3(TX0 + i * sx, 0f, TZ1));
+            for (int j = NZ; j > 0; j--) pts.Add(new Vector3(TX0, 0f, TZ0 + j * sz));
+            return pts;
+        }
+
+        static Mesh BuildSkirt()
+        {
+            var pts = BoundaryPoints();
+            var v = new List<Vector3>(); var t = new List<int>(); var cols = new List<Color>();
+            for (int k = 0; k < pts.Count; k++)
+            {
+                Vector3 a = pts[k], b = pts[(k + 1) % pts.Count];
+                int s = v.Count;
+                v.Add(Ground(a.x, a.z, 0f)); v.Add(Ground(b.x, b.z, 0f)); v.Add(new Vector3(b.x, BaseY, b.z)); v.Add(new Vector3(a.x, BaseY, a.z));
+                cols.Add(Hex("F0D29C")); cols.Add(Hex("F0D29C")); cols.Add(Hex("B98A55")); cols.Add(Hex("B98A55"));
+                t.Add(s); t.Add(s + 1); t.Add(s + 2); t.Add(s); t.Add(s + 2); t.Add(s + 3);
+            }
+            return MakeMesh(v, t, cols, null, new Vector3(0f, -1f, 0f), "Skirt");
+        }
+
+        static Mesh BuildWaterSides()
+        {
+            var pts = BoundaryPoints();
+            var v = new List<Vector3>(); var t = new List<int>(); var uvs = new List<Vector2>();
+            for (int k = 0; k < pts.Count; k++)
+            {
+                Vector3 a = pts[k], b = pts[(k + 1) % pts.Count];
+                float ha = SandHeight(a.x, a.z), hb = SandHeight(b.x, b.z);
+                if (ha >= 0f && hb >= 0f) continue;
+                int s = v.Count;
+                v.Add(new Vector3(a.x, 0f, a.z)); v.Add(new Vector3(b.x, 0f, b.z));
+                v.Add(new Vector3(b.x, Mathf.Min(hb, 0f), b.z)); v.Add(new Vector3(a.x, Mathf.Min(ha, 0f), a.z));
+                for (int q = 0; q < 4; q++) uvs.Add(new Vector2(3f, 0f));
+                t.Add(s); t.Add(s + 1); t.Add(s + 2); t.Add(s); t.Add(s + 2); t.Add(s + 3);
+            }
+            return MakeMesh(v, t, null, uvs, new Vector3(0f, -1f, 0f), "WaterSides");
+        }
+
+        // ================================================================ placement
+        static bool Free(float x, float z, float r)
+        {
+            foreach (var p in placed) { float dx = p.x - x, dz = p.y - z; if (dx * dx + dz * dz < (p.z + r) * (p.z + r)) return false; }
+            return true;
+        }
+        static void Reserve(float x, float z, float r) { placed.Add(new Vector4(x, z, r, 0f)); }
+        static float Rnd(float a, float b) { return a + (float)rng.NextDouble() * (b - a); }
+
+        static bool FindSpot(float zMin, float zMax, float hMin, float hMax, float radius, out Vector3 pos)
+        {
+            for (int attempt = 0; attempt < 80; attempt++)
+            {
+                float z = Rnd(zMin, zMax);
+                float x = ShoreX(z, Rnd(hMin, hMax)) + Rnd(-0.3f, 0.3f);
+                if (x <= TX0 + radius + 0.3f || x >= TX1 - radius - 0.3f) continue;
+                if (z <= TZ0 + radius + 0.3f || z >= TZ1 - radius - 0.3f) continue;
+                float h = SandHeight(x, z);
+                if (h < hMin - 0.25f || h > hMax + 0.25f) continue;
+                if (!Free(x, z, radius)) continue;
+                Reserve(x, z, radius);
+                pos = Ground(x, z, 0f);
+                return true;
+            }
+            pos = Vector3.zero;
+            return false;
+        }
+
+        static bool FindSpotRect(float x0, float x1, float z0, float z1, float minH, float radius, out Vector3 pos)
+        {
+            for (int attempt = 0; attempt < 80; attempt++)
+            {
+                float x = Rnd(x0, x1), z = Rnd(z0, z1);
+                if (SandHeight(x, z) < minH) continue;
+                if (!Free(x, z, radius)) continue;
+                Reserve(x, z, radius);
+                pos = Ground(x, z, 0f);
+                return true;
+            }
+            pos = Vector3.zero;
+            return false;
+        }
+
+        // ================================================================ props
+        static void BuildProps()
+        {
+            propsRoot = new GameObject("Props").transform;
+            underRoot = new GameObject("Underwater").transform;
+            shadowRoot = new GameObject("Contact Shadows").transform;
+            var lightsRoot = new GameObject("Night Lights").transform;
+            Transform props = propsRoot, under = underRoot;
+            Vector3 p;
+
+            // Hero pieces
+            float zc = -3f, xc = ShoreX(zc, 0.05f) - 4.6f;
+            Reserve(xc, zc, 2.3f);
+            BuildSandcastle(props, Ground(xc, zc, -0.06f));
+            ContactShadow(Ground(xc, zc, 0f), 2.3f, 0.6f);
+
+            float zm = -7.4f, xm = ShoreX(zm, 0.05f) - 7.2f;
+            Reserve(xm, zm, 1.5f);
+            BuildSandMound(props, Ground(xm, zm, -0.2f));
+            ContactShadow(Ground(xm, zm, 0f), 1.6f, 0.5f);
+
+            float zb = -5.6f, xb = ShoreX(zb, 0.05f) - 2.3f;
+            Reserve(xb, zb, 0.8f);
+            BuildBucket(props, Ground(xb, zb, -0.04f));
+            ContactShadow(Ground(xb, zb, 0f), 0.8f, 0.55f);
+
+            float zs = -0.4f, xs = ShoreX(zs, 0.05f) - 2.2f;
+            Reserve(xs, zs, 1.0f);
+            BuildSpade(props, Ground(xs, zs, 0.06f));
+
+            float zg = 3.4f, xg = ShoreX(zg, 0.05f) - 4.0f;
+            Reserve(xg, zg, 0.8f);
+            BuildSign(props, Ground(xg, zg, -0.1f));
+            ContactShadow(Ground(xg, zg, 0f), 0.45f, 0.5f);
+
+            Reserve(-12f, 5.6f, 1.0f);
+            BuildPalm(props, Ground(-12f, 5.6f, -0.1f));
+            ContactShadow(Ground(-12f, 5.6f, 0f), 0.7f, 0.5f);
+
+            Reserve(-8.6f, 6.6f, 1.8f);
+            BuildHut(props, lightsRoot, Ground(-8.6f, 6.6f, -0.05f));
+            ContactShadow(Ground(-8.6f, 6.6f, 0f), 2.0f, 0.55f);
+
+            // Wooden pier into the water
+            BuildPier(props, lightsRoot, -8.7f);
+
+            // Sandstone formations along the back edge (large, rounded, stacked)
+            float xEnd = ShoreX(9.6f, 0.0f) + 0.8f;
+            for (float x = TX0 + 1.2f; x < xEnd; x += Rnd(1.8f, 2.6f))
+            {
+                float z = Rnd(9.2f, 10.2f);
+                float size = Rnd(1.8f, 3.2f);
+                Reserve(x, z, size * 0.6f);
+                Boulder(props, Ground(x, z, -size * 0.3f), size, SandstoneHex(), true);
+                if (rng.NextDouble() < 0.6)
+                {
+                    float s2 = size * Rnd(0.45f, 0.7f);
+                    float x2 = x + Rnd(-0.9f, 0.9f), z2 = z - size * 0.7f;
+                    Reserve(x2, z2, s2 * 0.6f);
+                    Boulder(props, Ground(x2, z2, -s2 * 0.25f), s2, SandstoneHex(), true);
+                }
+                if (rng.NextDouble() < 0.4)
+                    Boulder(props, Ground(x + Rnd(-0.4f, 0.4f), z + 0.2f, size * 0.35f), size * Rnd(0.45f, 0.6f), SandstoneHex(), false);
+            }
+            Boulder(props, Ground(-12.7f, 1.6f, -0.6f), 2.4f, "C78E58", true); Reserve(-12.7f, 1.6f, 1.5f);
+            Boulder(props, Ground(-12.3f, -0.4f, -0.4f), 1.5f, "E2B581", true); Reserve(-12.3f, -0.4f, 1.0f);
+
+            // Dark grey boulders on the sand
+            if (FindSpot(-9.8f, -8.8f, 0.35f, 0.55f, 0.9f, out p)) Boulder(props, p + Vector3.down * 0.3f, 1.4f, "6F6B69", true);
+            if (FindSpot(1f, 3f, 0.55f, 0.75f, 0.8f, out p)) Boulder(props, p + Vector3.down * 0.25f, 1.1f, "5E6260", true);
+
+            // Rocks standing in the shallow water (get foam rings + ripples)
+            for (int i = 0; i < 5; i++)
+                if (FindSpot(TZ0 + 1.5f, TZ1 - 2.5f, -0.95f, -0.4f, 1.1f, out p)) WaterRock(props, p, Rnd(1.3f, 1.9f), i % 2 == 0 ? "6E6A64" : "C99A66");
+
+            // Pines + shrubs with pink / purple / yellow flowers, dune grass
+            for (int i = 0; i < 4; i++)
+                if (FindSpotRect(TX0 + 1f, -6f, 3f, 8.6f, 0.5f, 1.1f, out p)) PineCluster(props, p);
+            for (int i = 0; i < 3; i++)
+                if (FindSpotRect(TX0 + 1f, -8f, TZ0 + 1f, -2f, 0.5f, 1.1f, out p)) PineCluster(props, p);
+            for (int i = 0; i < 22; i++)
+                if (FindSpotRect(TX0 + 0.8f, -5f, TZ0 + 0.8f, 8.8f, 0.45f, 0.7f, out p)) Shrub(props, p);
+            for (int i = 0; i < 5; i++)
+                if (FindSpotRect(-5f, -1.5f, 5.5f, 8.8f, 0.5f, 0.7f, out p)) Shrub(props, p);
+            for (int i = 0; i < 20; i++)
+                if (FindSpotRect(TX0 + 0.6f, 0.5f, TZ0 + 0.6f, 8.8f, 0.35f, 0.4f, out p)) GrassTuft(props, p);
+
+            // Lanterns + torches (lit at dusk / night)
+            for (int i = 0; i < 4; i++)
+                if (FindSpot(TZ0 + 1.5f, TZ1 - 3f, 0.4f, 0.65f, 0.5f, out p)) Lantern(props, lightsRoot, p);
+            for (int i = 0; i < 4; i++)
+                if (FindSpot(TZ0 + 1.5f, TZ1 - 3f, 0.6f, 0.85f, 0.6f, out p)) Torch(props, lightsRoot, p);
+
+            // Shoreline scatter (dense)
+            for (int i = 0; i < 16; i++) if (FindSpot(TZ0 + 0.8f, TZ1 - 2.5f, 0.0f, 0.4f, 0.28f, out p)) Shell(props, p);
+            string[] starHex = { "F2A25C", "F28AA8", "FF8A6E", "F6B26B", "E97C9C" };
+            for (int i = 0; i < 4; i++) if (FindSpot(TZ0 + 1f, TZ1 - 3f, -0.05f, 0.2f, 0.45f, out p)) Starfish(props, p, starHex[rng.Next(starHex.Length)]);
+            for (int i = 0; i < 2; i++) if (FindSpot(TZ0 + 1f, TZ1 - 3f, -0.5f, -0.2f, 0.45f, out p)) Starfish(under, p, starHex[rng.Next(starHex.Length)]);
+            for (int i = 0; i < 4; i++) if (FindSpot(TZ0 + 1.5f, TZ1 - 3f, 0.2f, 0.5f, 1.0f, out p)) Driftwood(props, p);
+            string[] pebbleHex = { "CFC2DE", "B9D8C6", "D8CCBE", "F3C9AE", "B7AFA6", "E8D6B8", "A6B7CB", "8F8A86" };
+            for (int i = 0; i < 34; i++)
+                if (FindSpot(TZ0 + 0.8f, TZ1 - 2.2f, -0.35f, 0.7f, 0.22f, out p))
+                    Pebble(props, p, Rnd(0.1f, 0.3f), pebbleHex[rng.Next(pebbleHex.Length)]);
+            for (int i = 0; i < 2; i++) if (FindSpot(TZ0 + 2f, TZ1 - 3f, -0.9f, -0.5f, 0.6f, out p)) Duck(props, new Vector3(p.x, 0.04f, p.z));
+
+            // Under the shallow water: seaweed, coral, dark rocks
+            for (int i = 0; i < 12; i++) if (FindSpot(TZ0 + 1f, TZ1 - 1f, -2.0f, -0.6f, 0.5f, out p)) Seaweed(under, p);
+            string[] coralHex = { "F28C5A", "F29BB5", "FF7F6E", "F6B26B", "C98BE0" };
+            for (int i = 0; i < 12; i++) if (FindSpot(TZ0 + 1f, TZ1 - 1f, -1.6f, -0.45f, 0.45f, out p)) Coral(under, p, coralHex[rng.Next(coralHex.Length)]);
+            for (int i = 0; i < 7; i++) if (FindSpot(TZ0 + 1f, TZ1 - 1f, -2.2f, -0.7f, 0.5f, out p)) Boulder(under, p + Vector3.down * 0.15f, Rnd(0.5f, 1.0f), rng.NextDouble() < 0.5 ? "4F5856" : "68625B", false);
+        }
+
+        static string SandstoneHex() { string[] h = { "D8A46A", "C78E58", "E2B581", "B97F4E", "CF9A62", "E8C08E" }; return h[rng.Next(h.Length)]; }
+
+        static void ContactShadow(Vector3 pos, float radius, float strength)
+        {
+            var m = GetOrCreateMat("ContactShadow", Shader.Find("SupraNova/ContactShadow"));
+            m.SetColor("_ShadowColor", Hex("8C5A36"));
+            m.SetFloat("_Strength", 1f);
+            var go = Part("Contact Shadow", shadowRoot, CachedMesh("Quad", () => MeshQuad()), m, pos + Vector3.up * 0.03f, Vector3.zero, new Vector3(radius * 2f, 1f, radius * 2f));
+            var r = go.GetComponent<MeshRenderer>();
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            var mpb = new MaterialPropertyBlock();
+            mpb.SetFloat("_Strength", strength);
+            r.SetPropertyBlock(mpb);
+        }
+
+        static void BuildSandcastle(Transform parent, Vector3 pos)
+        {
+            // packed wet-sand castle: irregular towers with drips, crenellations and noise displacement
+            Material sand = Mat("DDB074", "sandprop"), sandWet = Mat("C49558", "sandprop"), hole = Mat("5E4330", "sandprop"), flag = Mat("D9869F", "plastic"), stick = Mat("CDBB9A", "wood");
+            var root = Group("Sandcastle", parent, pos, 30f);
+            Part("Base", root, CachedMesh("CastleBase", () => NoisyBox(new Vector3(3.2f, 0.32f, 3.2f), 0.3f, 0.07f, 1.6f, 801)), sandWet, new Vector3(0f, 0.08f, 0f), Vector3.zero, Vector3.one);
+            Part("Keep", root, CachedMesh("CastleKeep", () => NoisyBox(new Vector3(1.8f, 1.05f, 1.8f), 0.14f, 0.05f, 2.4f, 802)), sand, new Vector3(0f, 0.55f, 0f), Vector3.zero, Vector3.one);
+            Mesh[] merl = new Mesh[3];
+            for (int q = 0; q < 3; q++) { int qq = q; merl[q] = CachedMesh("CastleMerlon" + qq, () => NoisyBox(new Vector3(0.24f, 0.24f, 0.22f), 0.3f, 0.025f, 7f, 810 + qq)); }
+            for (int side = 0; side < 4; side++)
+                for (int k = 0; k < 4; k++)
+                {
+                    float off = -0.63f + k * 0.42f;
+                    Vector3 lp = side == 0 ? new Vector3(off, 1.17f, -0.8f) : side == 1 ? new Vector3(off, 1.17f, 0.8f) : side == 2 ? new Vector3(-0.8f, 1.17f, off) : new Vector3(0.8f, 1.17f, off);
+                    Part("Merlon", root, merl[(side * 4 + k) % 3], sand, lp, new Vector3(Rnd(-4f, 4f), side >= 2 ? 90f : 0f, Rnd(-4f, 4f)), Vector3.one);
+                }
+            Vector3[] corners = { new Vector3(0.9f, 0f, 0.9f), new Vector3(-0.9f, 0f, 0.9f), new Vector3(0.9f, 0f, -0.9f), new Vector3(-0.9f, 0f, -0.9f) };
+            for (int ci = 0; ci < 4; ci++)
+            {
+                int cq = ci;
+                var cc = corners[ci];
+                Part("Corner Tower", root, CachedMesh("SandTowerS" + cq, () => MeshSandTower(0.42f, 1.6f, 6, 820 + cq)), sand, cc, new Vector3(0f, Rnd(0f, 360f), 0f), Vector3.one);
+                if (cc.z < 0f) Part("Window", root, CachedMesh("CastleHole", () => NoisyBox(new Vector3(0.12f, 0.22f, 0.08f), 0.45f, 0.01f, 12f, 830)), hole, cc + new Vector3(0f, 1.05f, -0.38f), Vector3.zero, Vector3.one);
+                if (cc.x < 0f) Part("Window", root, CachedMesh("CastleHole", () => NoisyBox(new Vector3(0.12f, 0.22f, 0.08f), 0.45f, 0.01f, 12f, 830)), hole, cc + new Vector3(-0.38f, 1.05f, 0f), new Vector3(0f, 90f, 0f), Vector3.one);
+            }
+            Part("Main Tower", root, CachedMesh("SandTowerB", () => MeshSandTower(0.56f, 2.45f, 8, 840)), sand, Vector3.zero, Vector3.zero, Vector3.one);
+            Mesh holeM = CachedMesh("CastleHole", () => NoisyBox(new Vector3(0.12f, 0.22f, 0.08f), 0.45f, 0.01f, 12f, 830));
+            Part("Tower Window", root, holeM, hole, new Vector3(0f, 1.8f, -0.5f), Vector3.zero, Vector3.one * 1.15f);
+            Part("Tower Window", root, holeM, hole, new Vector3(-0.5f, 1.8f, 0f), new Vector3(0f, 90f, 0f), Vector3.one * 1.15f);
+            Part("Door", root, CachedMesh("CastleDoor", () => MeshArchDoor(0.4f, 0.6f, 0.08f)), hole, new Vector3(0f, 0.18f, -0.9f), Vector3.zero, Vector3.one);
+            Part("Door Step", root, CachedMesh("CastleStep", () => NoisyBox(new Vector3(0.6f, 0.12f, 0.32f), 0.4f, 0.02f, 6f, 850)), sandWet, new Vector3(0f, 0.1f, -1.15f), Vector3.zero, Vector3.one);
+            Part("Flag Stick", root, CachedMesh("Pole", () => MeshCyl(8, 0.025f, 0.02f, 1f, true)), stick, new Vector3(0f, 2.4f, 0f), new Vector3(0f, 0f, 3f), new Vector3(1f, 0.8f, 1f));
+            Part("Flag", root, CachedMesh("FlagCloth", () => MeshFlag(0.4f, 0.26f)), Mat("D9869F", "foliage"), new Vector3(0.02f, 2.95f, 0f), Vector3.zero, Vector3.one);
+            // a few shells pressed into the sand
+            Mesh shellM = CachedMesh("Shell", () => MeshShell());
+            Part("Shell Deco", root, shellM, Mat("F2D6C8", "shell"), new Vector3(0.35f, 0.62f, -0.92f), new Vector3(-70f, 0f, 0f), Vector3.one * 0.6f);
+            Part("Shell Deco", root, shellM, Mat("E7C2B0", "shell"), new Vector3(-0.92f, 0.5f, 0.3f), new Vector3(-70f, 90f, 0f), Vector3.one * 0.55f);
+        }
+
+        // box with rounded edges, real dimensions baked in, displaced along normals by noise (packed sand / wear)
+        static Mesh NoisyBox(Vector3 dims, float roundness, float amp, float freq, int seed)
+        {
+            Mesh src = MeshRoundedBox(roundness * 0.5f, 14);
+            var vs = src.vertices; var ns = src.normals; var tris = src.triangles;
+            Object.DestroyImmediate(src);
+            Vector3 off = new Vector3(seed * 0.37f, seed * 0.71f, seed * 0.13f);
+            var nv = new List<Vector3>(); var col = new List<Color>();
+            for (int i = 0; i < vs.Length; i++)
+            {
+                Vector3 p = Vector3.Scale(vs[i], dims);
+                float n = N3(p * freq + off) * 0.7f + N3(p * freq * 2.7f + off) * 0.3f;
+                p += ns[i] * amp * n;
+                nv.Add(p);
+                float wet = Mathf.Clamp01(1f - (vs[i].y + 0.5f) * 2.2f);
+                float cv = (0.97f + 0.06f * n) * (1f - 0.12f * wet);
+                col.Add(new Color(cv, cv * 0.98f, cv * 0.95f, 1f));
+            }
+            return MakeMesh(nv, new List<int>(tris), col, null, null, "NoisyBox");
+        }
+
+        // lathe-like sand tower: noisy radius, flared wet base, drips hanging from the top, crenellated rim, hollow top
+        static Mesh MeshSandTower(float R, float H, int crenels, int seed)
+        {
+            int sides = 48, rows = 30;
+            var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
+            float sd = seed * 0.913f;
+            System.Func<float, float, float> radius = (a, y) =>
+            {
+                float s = y / H;
+                float r = R * (1f - 0.1f * s);
+                Vector3 np = new Vector3(Mathf.Cos(a) * 1.4f, y * 1.3f, Mathf.Sin(a) * 1.4f) + new Vector3(sd, sd * 0.5f, sd * 1.3f);
+                r *= 1f + 0.05f * N3(np) + 0.025f * N3(np * 3.1f);
+                if (s < 0.14f) { float b = 1f - s / 0.14f; r *= 1f + 0.18f * b * b; }
+                float dripLen = 0.35f + 0.4f * Mathf.PerlinNoise(a * 2.3f + sd, 3.1f);
+                float drip = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(a * 9f + sd + 0.6f * Mathf.Sin(a * 3f + sd))), 6f);
+                r += R * 0.07f * drip * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((s - (1f - dripLen)) / dripLen));
+                return r;
+            };
+            System.Func<float, float> cren = a => H + 0.24f * R * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(Mathf.Sin(a * crenels + sd) * 3f + 0.5f));
+            // body rows
+            for (int k = 0; k <= rows; k++)
+            {
+                float y = H * k / rows;
+                for (int j = 0; j < sides; j++)
+                {
+                    float a = j * Mathf.PI * 2f / sides;
+                    float r = radius(a, y);
+                    v.Add(new Vector3(Mathf.Cos(a) * r, y, Mathf.Sin(a) * r));
+                    float s = y / H;
+                    float drip = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(a * 9f + sd + 0.6f * Mathf.Sin(a * 3f + sd))), 6f);
+                    float cv = (0.84f + 0.16f * Mathf.SmoothStep(0f, 1f, s * 3f)) * (1f - 0.06f * drip) * (0.97f + 0.05f * N3(new Vector3(a * 3f, y * 4f, sd)));
+                    col.Add(new Color(cv, cv * 0.98f, cv * 0.95f, 1f));
+                }
+            }
+            // rim (crenellations), inner lip, sunken floor
+            float[] rimScale = { 0.99f, 0.74f, 0.68f };
+            for (int q = 0; q < 3; q++)
+                for (int j = 0; j < sides; j++)
+                {
+                    float a = j * Mathf.PI * 2f / sides;
+                    float r = radius(a, H) * rimScale[q];
+                    float y = q < 2 ? cren(a) : H - 0.1f * R;
+                    v.Add(new Vector3(Mathf.Cos(a) * r, y, Mathf.Sin(a) * r));
+                    float cv = 1.0f + 0.03f * N3(new Vector3(a * 3f, q, sd));
+                    col.Add(new Color(cv, cv * 0.98f, cv * 0.95f, 1f));
+                }
+            int center = v.Count;
+            v.Add(new Vector3(0f, H - 0.1f * R, 0f)); col.Add(new Color(0.9f, 0.88f, 0.85f, 1f));
+            int totalRows = rows + 1 + 3;
+            for (int k = 0; k < totalRows - 1; k++)
+                for (int j = 0; j < sides; j++)
+                {
+                    int j1 = (j + 1) % sides;
+                    int a0 = k * sides + j, b0 = k * sides + j1, a1 = (k + 1) * sides + j, b1 = (k + 1) * sides + j1;
+                    t.Add(a0); t.Add(a1); t.Add(b0); t.Add(b0); t.Add(a1); t.Add(b1);
+                }
+            int last = (totalRows - 1) * sides;
+            for (int j = 0; j < sides; j++) { int j1 = (j + 1) % sides; t.Add(last + j); t.Add(center); t.Add(last + j1); }
+            return MakeMesh(v, t, col, null, null, "SandTower");
+        }
+
+        static Mesh MeshArchDoor(float w, float h, float d)
+        {
+            // flat-fronted arched recess shape (rounded top), slightly inset
+            var prof = new List<Vector2>();
+            int segs = 10;
+            prof.Add(new Vector2(-w * 0.5f, 0f));
+            for (int i = 0; i <= segs; i++) { float a = Mathf.PI - i * Mathf.PI / segs; prof.Add(new Vector2(Mathf.Cos(a) * w * 0.5f, h - w * 0.5f + Mathf.Sin(a) * w * 0.5f)); }
+            prof.Add(new Vector2(w * 0.5f, 0f));
+            var v = new List<Vector3>(); var t = new List<int>();
+            int n = prof.Count;
+            foreach (var p in prof) v.Add(new Vector3(p.x, p.y, -d * 0.5f));
+            foreach (var p in prof) v.Add(new Vector3(p.x, p.y, d * 0.5f));
+            v.Add(new Vector3(0f, h * 0.45f, -d * 0.5f));
+            int cf = v.Count - 1;
+            for (int i = 0; i < n; i++) { int i1 = (i + 1) % n; t.Add(cf); t.Add(i1); t.Add(i); t.Add(i); t.Add(i1); t.Add(n + i); t.Add(i1); t.Add(n + i1); t.Add(n + i); }
+            return MakeMesh(v, t, null, null, new Vector3(0f, h * 0.45f, 0f), "ArchDoor");
+        }
+
+        static Mesh MeshFlag(float w, float h)
+        {
+            var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
+            int nx = 10, ny = 4;
+            for (int j = 0; j <= ny; j++)
+                for (int i = 0; i <= nx; i++)
+                {
+                    float x = w * i / nx, y = h * j / ny - h * 0.5f;
+                    float wave = Mathf.Sin(x / w * 5f) * 0.035f * (x / w);
+                    v.Add(new Vector3(x, y - 0.03f * (x / w) * (x / w), wave));
+                    col.Add(Color.white);
+                }
+            for (int j = 0; j < ny; j++)
+                for (int i = 0; i < nx; i++) { int a = j * (nx + 1) + i; t.Add(a); t.Add(a + nx + 1); t.Add(a + 1); t.Add(a + 1); t.Add(a + nx + 1); t.Add(a + nx + 2); }
+            return MakeMesh(v, t, col, null, null, "Flag");
+        }
+
+        static void BuildSandMound(Transform parent, Vector3 pos)
+        {
+            Material sand = Mat("DDB074", "sandprop"), shell = Mat("F2CFC4", "shell"), flag = Mat("8FB6D9", "foliage"), stick = Mat("CDBB9A", "wood");
+            var root = Group("Sand Mound Castle", parent, pos, -20f);
+            Part("Mound", root, CachedMesh("MoundR", () => MeshRock(4, 5, 0.12f)), sand, new Vector3(0f, 0.05f, 0f), Vector3.zero, new Vector3(1.5f, 0.55f, 1.3f));
+            Part("Little Tower", root, CachedMesh("SandTowerT", () => MeshSandTower(0.32f, 0.95f, 5, 860)), sand, new Vector3(0.1f, 0.45f, 0f), Vector3.zero, Vector3.one);
+            Part("Shell Topper", root, CachedMesh("Shell", () => MeshShell()), shell, new Vector3(-0.6f, 0.45f, -0.4f), new Vector3(10f, 30f, 0f), Vector3.one * 1.0f);
+            Part("Pennant Stick", root, CachedMesh("Pole", () => MeshCyl(8, 0.025f, 0.02f, 1f, true)), stick, new Vector3(0.1f, 1.4f, 0f), Vector3.zero, new Vector3(1f, 0.7f, 1f));
+            Part("Pennant", root, CachedMesh("FlagCloth", () => MeshFlag(0.4f, 0.26f)), flag, new Vector3(0.12f, 1.95f, 0f), Vector3.zero, Vector3.one * 0.75f);
+        }
+
+        static void BuildBucket(Transform parent, Vector3 pos)
+        {
+            var root = Group("Bucket", parent, pos, -15f);
+            Part("Bucket Body", root, CachedMesh("BucketBody", () => MeshCyl(24, 0.42f, 0.55f, 0.8f, true)), Mat("F7877E", "plastic"), Vector3.zero, Vector3.zero, Vector3.one);
+            Part("Bucket Rim", root, CachedMesh("BucketRim", () => MeshCyl(24, 0.59f, 0.59f, 0.09f, true)), Mat("FBB3A8", "plastic"), new Vector3(0f, 0.77f, 0f), Vector3.zero, Vector3.one);
+            Part("Bucket Band", root, CachedMesh("BucketBand", () => MeshCyl(24, 0.475f, 0.495f, 0.11f, true)), Mat("FFF1E6", "plastic"), new Vector3(0f, 0.24f, 0f), Vector3.zero, Vector3.one);
+            Part("Handle", root, CachedMesh("Handle", () => MeshArc(0.56f, 0.035f, 18, 8)), Mat("6FD3B0", "plastic"), new Vector3(0f, 0.84f, 0f), Vector3.zero, new Vector3(1f, 0.8f, 1f));
+        }
+
+        static void BuildSpade(Transform parent, Vector3 pos)
+        {
+            Material m = Mat("63AEEA", "plastic");
+            var root = Group("Spade", parent, pos, 35f);
+            Part("Spade Handle", root, CachedMesh("SpadeHandle", () => MeshCyl(10, 0.05f, 0.05f, 1.0f, true)), m, new Vector3(-0.5f, 0f, 0f), new Vector3(0f, 0f, -90f), Vector3.one);
+            Mesh box = CachedMesh("Box", () => MeshBox());
+            Part("Spade Grip", root, box, m, new Vector3(-0.55f, 0f, 0f), Vector3.zero, new Vector3(0.1f, 0.12f, 0.32f));
+            Part("Spade Blade", root, box, m, new Vector3(0.72f, -0.02f, 0f), Vector3.zero, new Vector3(0.48f, 0.06f, 0.38f));
+        }
+
+        static void BuildSign(Transform parent, Vector3 pos)
+        {
+            var root = Group("Wooden Sign", parent, pos, 35f);
+            root.localRotation = Quaternion.Euler(0f, 35f, 6f);
+            Part("Post", root, CachedMesh("Post", () => MeshCyl(10, 0.08f, 0.07f, 1.5f, true)), Mat("A9794F", "wood"), Vector3.zero, Vector3.zero, Vector3.one);
+            Mesh box = CachedMesh("Box", () => MeshBox());
+            Part("Board", root, box, Mat("D2A274", "wood"), new Vector3(0f, 1.2f, -0.1f), Vector3.zero, new Vector3(1.1f, 0.55f, 0.1f));
+            Part("Board Line", root, box, Mat("8E6440", "wood"), new Vector3(-0.1f, 1.3f, -0.16f), Vector3.zero, new Vector3(0.7f, 0.06f, 0.03f));
+            Part("Board Line", root, box, Mat("8E6440", "wood"), new Vector3(0.05f, 1.12f, -0.16f), Vector3.zero, new Vector3(0.6f, 0.06f, 0.03f));
+        }
+
+        static void BuildHut(Transform parent, Transform lightsRoot, Vector3 pos)
+        {
+            // weathered plank hut with a thatch-strand roof
+            var root = Group("Beach Hut", parent, pos, 25f);
+            Material[] planks = { Mat("D6C3A0", "wood"), Mat("C9B38C", "wood"), Mat("BFA57E", "wood"), Mat("93B7A9", "wood"), Mat("A6C2B5", "wood") };
+            Material dark = Mat("6F5A44", "wood"), door = Mat("7A5A3E", "wood"), glass = Mat("8FB4C2", "plastic"), floorM = Mat("A98260", "wood");
+            Mesh[] plank = new Mesh[4];
+            for (int q = 0; q < 4; q++) { int qq = q; plank[q] = CachedMesh("HutPlank" + qq, () => NoisyBox(new Vector3(0.17f, 1.45f, 0.06f), 0.25f, 0.008f, 9f, 900 + qq)); }
+            Mesh board = CachedMesh("HutBoard", () => NoisyBox(new Vector3(2.5f, 0.07f, 0.26f), 0.25f, 0.008f, 6f, 910));
+            for (int k = 0; k < 8; k++) Part("Floor Board", root, board, floorM, new Vector3(Rnd(-0.03f, 0.03f), 0.2f, -0.95f + k * 0.27f), new Vector3(0f, Rnd(-1f, 1f), 0f), Vector3.one);
+            Part("Floor Joist", root, CachedMesh("HutJoist", () => NoisyBox(new Vector3(2.3f, 0.16f, 1.9f), 0.2f, 0.01f, 5f, 911)), dark, new Vector3(0f, 0.08f, 0f), Vector3.zero, Vector3.one);
+            Part("Inner Core", root, CachedMesh("Box", () => MeshBox()), dark, new Vector3(0f, 0.95f, 0f), Vector3.zero, new Vector3(1.9f, 1.4f, 1.5f));
+            System.Action<Vector3, Vector3, float, int, bool> wall = (start, dir, len, n, stripes) =>
+            {
+                for (int k = 0; k < n; k++)
+                {
+                    float f = (k + 0.5f) / n;
+                    Vector3 p = start + dir * (len * f);
+                    Material mt = stripes && k % 2 == 1 ? planks[3 + rng.Next(2)] : planks[rng.Next(3)];
+                    float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg - 90f;
+                    Part("Plank", root, plank[rng.Next(4)], mt, p + new Vector3(0f, 0.95f + Rnd(-0.02f, 0.02f), 0f), new Vector3(Rnd(-0.8f, 0.8f), yaw, Rnd(-0.6f, 0.6f)), new Vector3(1f, Rnd(0.97f, 1.02f), 1f));
+                }
+            };
+            wall(new Vector3(-1.0f, 0f, -0.8f), Vector3.right, 2.0f, 11, true);
+            wall(new Vector3(-1.0f, 0f, 0.8f), Vector3.right, 2.0f, 11, true);
+            wall(new Vector3(-1.0f, 0f, -0.8f), Vector3.forward, 1.6f, 9, false);
+            wall(new Vector3(1.0f, 0f, -0.8f), Vector3.forward, 1.6f, 9, false);
+            Mesh trim = CachedMesh("HutTrim", () => NoisyBox(new Vector3(0.09f, 1.55f, 0.09f), 0.3f, 0.006f, 8f, 912));
+            foreach (var cp in new[] { new Vector3(-1.03f, 0.97f, -0.83f), new Vector3(1.03f, 0.97f, -0.83f), new Vector3(-1.03f, 0.97f, 0.83f), new Vector3(1.03f, 0.97f, 0.83f) })
+                Part("Corner Post", root, trim, dark, cp, Vector3.zero, Vector3.one);
+            Part("Door", root, CachedMesh("HutDoor", () => NoisyBox(new Vector3(0.5f, 0.95f, 0.05f), 0.2f, 0.008f, 7f, 913)), door, new Vector3(0.45f, 0.72f, -0.86f), Vector3.zero, Vector3.one);
+            Part("Window", root, CachedMesh("HutWin", () => NoisyBox(new Vector3(0.48f, 0.4f, 0.04f), 0.2f, 0.004f, 7f, 914)), glass, new Vector3(-0.45f, 1.05f, -0.86f), Vector3.zero, Vector3.one);
+            Part("Window Frame", root, CachedMesh("HutWinFrame", () => NoisyBox(new Vector3(0.58f, 0.06f, 0.06f), 0.3f, 0.004f, 7f, 915)), dark, new Vector3(-0.45f, 0.83f, -0.88f), Vector3.zero, Vector3.one);
+            Part("Window", root, CachedMesh("HutWin", () => NoisyBox(new Vector3(0.48f, 0.4f, 0.04f), 0.2f, 0.004f, 7f, 914)), glass, new Vector3(-1.05f, 1.05f, 0f), new Vector3(0f, 90f, 0f), Vector3.one);
+            Part("Roof Deck", root, CachedMesh("HutRoofDeck", () => NoisyBox(new Vector3(2.4f, 0.06f, 1.2f), 0.2f, 0.006f, 5f, 916)), Mat("8C7046", "wood"), new Vector3(0f, 1.9f, -0.47f), new Vector3(-33f, 0f, 0f), Vector3.one);
+            Part("Roof Deck", root, CachedMesh("HutRoofDeck", () => NoisyBox(new Vector3(2.4f, 0.06f, 1.2f), 0.2f, 0.006f, 5f, 916)), Mat("8C7046", "wood"), new Vector3(0f, 1.9f, 0.47f), new Vector3(33f, 0f, 0f), Vector3.one);
+            Part("Thatch", root, CachedMesh("HutThatch", () => MeshThatchRoof(2.75f, 1.42f, 33f, 920)), Mat("FFFFFF", "thatch"), new Vector3(0f, 2.28f, 0f), Vector3.zero, Vector3.one);
+            Lantern(root, lightsRoot, root.TransformPoint(new Vector3(1.0f, 0f, -1.2f)));
+        }
+
+        static Mesh MeshThatchRoof(float width, float slope, float pitchDeg, int seed)
+        {
+            var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
+            var r = new System.Random(seed);
+            float p = pitchDeg * Mathf.Deg2Rad;
+            Color[] straw = { Hex("C9A86A"), Hex("B8955A"), Hex("D8BC80"), Hex("A88650"), Hex("9C8A5E") };
+            int rowsN = 9;
+            for (int sideI = 0; sideI < 2; sideI++)
+            {
+                float sz = sideI == 0 ? -1f : 1f;
+                Vector3 down = new Vector3(0f, -Mathf.Sin(p), sz * Mathf.Cos(p));
+                Vector3 nrm = new Vector3(0f, Mathf.Cos(p), sz * Mathf.Sin(p));
+                for (int row = 0; row < rowsN; row++)
+                {
+                    float s0 = row * slope / rowsN;
+                    int count = Mathf.RoundToInt(width / 0.032f);
+                    for (int k = 0; k < count; k++)
+                    {
+                        float u = -width * 0.5f + (k + (float)r.NextDouble()) * width / count;
+                        Vector3 b = new Vector3(u, 0f, 0f) + down * s0 + nrm * (0.05f + 0.012f * (float)r.NextDouble());
+                        Vector3 dir = (down + new Vector3(((float)r.NextDouble() - 0.5f) * 0.25f, 0f, 0f) + nrm * (-0.04f)).normalized;
+                        float len = slope / rowsN * (2.2f + 0.8f * (float)r.NextDouble());
+                        if (row == rowsN - 1) len *= 0.8f + 0.5f * (float)r.NextDouble();
+                        Color c0 = straw[r.Next(straw.Length)];
+                        float wear = 0.85f + 0.2f * (float)r.NextDouble();
+                        Color cb = c0 * (0.75f * wear); cb.a = 1f; Color ct = c0 * wear; ct.a = 1f;
+                        AddBlade(v, t, col, b, dir, Vector3.right, len, 0.045f, 0.06f, 2, cb, ct);
+                    }
+                }
+            }
+            // ridge bundle
+            for (int k = 0; k < 140; k++)
+            {
+                float u = -width * 0.5f + width * (float)r.NextDouble();
+                float a = (float)r.NextDouble() * Mathf.PI;
+                Vector3 b = new Vector3(u, 0.06f, 0f);
+                Vector3 dir = new Vector3(0f, Mathf.Sin(a) * 0.4f, Mathf.Cos(a)).normalized;
+                Color c0 = straw[r.Next(straw.Length)] * 0.9f; c0.a = 1f;
+                AddBlade(v, t, col, b - dir * 0.14f, dir, Vector3.right, 0.28f, 0.05f, 0.05f, 2, c0, c0);
+            }
+            return FoliageMesh(v, t, col, new Vector3(0f, -0.8f, 0f), Vector3.one, 0.35f, "Thatch");
+        }
+
+        static void BuildPier(Transform parent, Transform lightsRoot, float z)
+        {
+            float x0 = ShoreX(z, 0.35f) - 1.2f, len = 7.5f, deckY = 0.6f;
+            for (float x = x0; x < x0 + len; x += 0.2f) Reserve(x, z, 1.0f);
+            var root = new GameObject("Wooden Pier").transform;
+            root.SetParent(parent, false);
+            Mesh box = CachedMesh("Box", () => MeshBox());
+            Mesh post = CachedMesh("PierPost", () => MeshCyl(12, 0.13f, 0.12f, 1f, true));
+            string[] plankHex = { "C69A6B", "B7895B", "D1A676", "BF9366" };
+            for (float x = x0; x <= x0 + len; x += 1.5f)
+                foreach (float dz in new[] { -0.75f, 0.75f })
+                {
+                    float h = SandHeight(x, z + dz);
+                    float postH = deckY - h + 0.15f;
+                    Part("Post", root, post, Mat("8C6644", "wood"), new Vector3(x, h - 0.2f, z + dz), Vector3.zero, new Vector3(1f, postH + 0.2f, 1f));
+                }
+            Part("Beam", root, box, Mat("9C7350", "wood"), new Vector3(x0 + len * 0.5f, deckY - 0.12f, z - 0.75f), Vector3.zero, new Vector3(len + 0.3f, 0.16f, 0.16f));
+            Part("Beam", root, box, Mat("9C7350", "wood"), new Vector3(x0 + len * 0.5f, deckY - 0.12f, z + 0.75f), Vector3.zero, new Vector3(len + 0.3f, 0.16f, 0.16f));
+            int i = 0;
+            for (float x = x0; x <= x0 + len; x += 0.36f, i++)
+                Part("Plank", root, box, Mat(plankHex[i % plankHex.Length], "wood"), new Vector3(x, deckY, z + Rnd(-0.04f, 0.04f)), new Vector3(0f, Rnd(-2f, 2f), 0f), new Vector3(0.32f, 0.1f, 1.8f));
+            Lantern(root, lightsRoot, new Vector3(x0 + len - 0.1f, deckY + 0.05f, z - 0.75f));
+            float ex = x0 + len;
+            if (SandHeight(ex, z) < -0.2f)
+                waterRocks.Add(new Vector4(ex, z - 0.75f, 0.16f, 0f));
+        }
+
+        static void Lantern(Transform parent, Transform lightsRoot, Vector3 pos)
+        {
+            var root = Group("Lantern", parent, pos, Rnd(0f, 90f));
+            Part("Lantern Post", root, CachedMesh("LanternPost", () => MeshCyl(10, 0.05f, 0.045f, 1f, true)), Mat("5E4330", "wood"), Vector3.zero, Vector3.zero, Vector3.one);
+            Mesh box = CachedMesh("Box", () => MeshBox());
+            Part("Lantern Cap", root, box, Mat("4A3426", "wood"), new Vector3(0f, 1.27f, 0f), Vector3.zero, new Vector3(0.3f, 0.07f, 0.3f));
+            Part("Lantern Glass", root, box, Mat("FFE9BE", "plastic"), new Vector3(0f, 1.1f, 0f), Vector3.zero, new Vector3(0.24f, 0.3f, 0.24f));
+            var lit = new GameObject("Lantern Glow").transform;
+            lit.SetParent(root, false);
+            Part("Flame Core", lit, CachedMesh("Glow", () => MeshIco(2, 31, 0f)), EmissiveMat("FFC070", 3.5f), new Vector3(0f, 1.1f, 0f), Vector3.zero, Vector3.one * 0.16f);
+            var lg = new GameObject("Lantern Light");
+            lg.transform.SetParent(lit, false);
+            lg.transform.localPosition = new Vector3(0f, 1.15f, 0f);
+            var l = lg.AddComponent<Light>();
+            l.type = LightType.Point; l.color = Hex("FFB866"); l.range = 4.5f; l.intensity = 2.2f; l.shadows = LightShadows.None;
+            nightLights.Add(lit.gameObject);
+            if (pos.y > 0.2f) ContactShadow(new Vector3(pos.x, SandHeight(pos.x, pos.z), pos.z), 0.35f, 0.45f);
+        }
+
+        static void Torch(Transform parent, Transform lightsRoot, Vector3 pos)
+        {
+            var root = Group("Torch", parent, pos, 0f);
+            Part("Torch Pole", root, CachedMesh("TorchPoleN", () => NoisyBox(new Vector3(0.09f, 1.8f, 0.09f), 0.9f, 0.006f, 9f, 940)), Mat("6E5238", "bark"), new Vector3(0f, 0.8f, 0f), Vector3.zero, Vector3.one);
+            Part("Torch Wrap", root, CachedMesh("TorchWrap", () => MeshCyl(12, 0.075f, 0.1f, 0.22f, true)), Mat("5A4632", "thatch"), new Vector3(0f, 1.62f, 0f), Vector3.zero, Vector3.one);
+            Part("Torch Bowl", root, CachedMesh("TorchBowl", () => MeshCyl(12, 0.09f, 0.16f, 0.18f, true)), Mat("3E3027", "wood"), new Vector3(0f, 1.78f, 0f), Vector3.zero, Vector3.one);
+            var fire = new GameObject("Fire").transform;
+            fire.SetParent(root, false);
+            float seed = Rnd(0f, 10f);
+            Mesh fA = CachedMesh("FlameA", () => MeshFlame(1)), fB = CachedMesh("FlameB", () => MeshFlame(2)), fC = CachedMesh("FlameC", () => MeshFlame(3));
+            Part("Flame Outer", fire, fA, FlameMat("outer", new Color(2.6f, 0.75f, 0.12f), new Color(0.8f, 0.1f, 0.02f), seed), new Vector3(0f, 1.9f, 0f), new Vector3(0f, Rnd(0f, 360f), 0f), new Vector3(0.3f, 0.78f, 0.3f));
+            Part("Flame Tongue", fire, fB, FlameMat("tongue", new Color(2.2f, 0.6f, 0.1f), new Color(0.7f, 0.08f, 0.02f), seed + 3f), new Vector3(0.05f, 1.9f, 0.02f), new Vector3(0f, Rnd(0f, 360f), 8f), new Vector3(0.16f, 0.62f, 0.16f));
+            Part("Flame Mid", fire, fC, FlameMat("mid", new Color(4.0f, 1.9f, 0.45f), new Color(1.6f, 0.4f, 0.05f), seed + 1.5f), new Vector3(0f, 1.9f, 0f), Vector3.zero, new Vector3(0.2f, 0.5f, 0.2f));
+            Part("Flame Core", fire, fA, FlameMat("core", new Color(6.0f, 4.6f, 2.4f), new Color(3.0f, 1.4f, 0.3f), seed + 0.7f), new Vector3(0f, 1.9f, 0f), Vector3.zero, new Vector3(0.1f, 0.27f, 0.1f));
+            Mesh glow = CachedMesh("Glow", () => MeshIco(2, 31, 0f));
+            for (int k = 0; k < 6; k++)
+                Part("Ember", fire, glow, EmissiveMat("FFA040", 6f), new Vector3(Rnd(-0.18f, 0.18f), 2.35f + Rnd(0f, 0.55f), Rnd(-0.18f, 0.18f)), Vector3.zero, Vector3.one * Rnd(0.015f, 0.03f));
+            var lg = new GameObject("Torch Light");
+            lg.transform.SetParent(fire, false);
+            lg.transform.localPosition = new Vector3(0f, 2.05f, 0f);
+            var l = lg.AddComponent<Light>();
+            l.type = LightType.Point; l.color = Hex("FF8A3A"); l.range = 6.5f; l.intensity = 3.2f; l.shadows = LightShadows.None;
+            nightLights.Add(fire.gameObject);
+            ContactShadow(pos, 0.35f, 0.45f);
+        }
+
+        static Material FlameMat(string name, Color col, Color tip, float seed)
+        {
+            string key = "Flame_" + name + "_" + Mathf.RoundToInt(seed * 10f);
+            Material m;
+            if (matCache.TryGetValue(key, out m) && m != null) return m;
+            Shader s = Shader.Find("SupraNova/CozyFlame");
+            if (s == null) { notes.Add("CozyFlame shader missing - emissive fallback"); return EmissiveMat("FF8A2A", 4.5f); }
+            m = GetOrCreateMat("V3_" + key, s);
+            m.SetColor("_Color", col); m.SetColor("_TipColor", tip); m.SetFloat("_Flicker", 1f); m.SetFloat("_Seed", seed);
+            EditorUtility.SetDirty(m);
+            matCache[key] = m;
+            return m;
+        }
+
+        // tapered teardrop flame with tongues, y in [0,1]
+        static Mesh MeshFlame(int seed)
+        {
+            var v = new List<Vector3>(); var t = new List<int>();
+            int rows = 22, sides = 18;
+            float sd = seed * 1.7f;
+            for (int k = 0; k <= rows; k++)
+            {
+                float y = (float)k / rows;
+                float baseR = 0.5f * Mathf.Sin(Mathf.PI * Mathf.Pow(Mathf.Clamp(y, 0f, 0.999f), 0.55f));
+                for (int j = 0; j < sides; j++)
+                {
+                    float a = j * Mathf.PI * 2f / sides;
+                    float tongue = 1f + 0.35f * y * Mathf.Sin(a * 3f + sd + y * 5f) + 0.15f * y * Mathf.Sin(a * 5f - sd);
+                    float r = Mathf.Max(0f, baseR * tongue);
+                    v.Add(new Vector3(Mathf.Cos(a) * r + 0.06f * y * y * Mathf.Sin(sd), y, Mathf.Sin(a) * r));
+                }
+            }
+            for (int k = 0; k < rows; k++)
+                for (int j = 0; j < sides; j++)
+                {
+                    int j1 = (j + 1) % sides;
+                    int a0 = k * sides + j, b0 = k * sides + j1, a1 = (k + 1) * sides + j, b1 = (k + 1) * sides + j1;
+                    t.Add(a0); t.Add(a1); t.Add(b0); t.Add(b0); t.Add(a1); t.Add(b1);
+                }
+            return MakeMesh(v, t, null, null, null, "Flame");
+        }
+
+        static void BuildPalm(Transform parent, Vector3 pos)
+        {
+            // semi-realistic palm: thin curved ringed trunk + layered drooping fronds made of many leaflets
+            var root = Group("Palm", parent, pos, 0f);
+            Mesh trunk = CachedMesh("PalmTrunkR", () => MeshPalmTrunk(3.9f, 0.12f, 20));
+            Part("Trunk", root, trunk, Mat("9C8466", "bark"), Vector3.zero, Vector3.zero, Vector3.one);
+            Vector3 top = PalmTrunkPoint(3.9f, 1f);
+            string[,] pal = { { "4F8A2E", "A8C455" }, { "3C7428", "86B048" }, { "6E9A34", "C3CF62" }, { "557F30", "9DBB55" } };
+            Mesh[] fronds = new Mesh[4];
+            for (int q = 0; q < 4; q++)
+            {
+                int qq = q;
+                fronds[q] = CachedMesh("PalmFrondV" + qq, () => MeshFrondSingle(qq % 2 == 0 ? 2.1f : 1.75f, 0.62f, 0.13f, qq % 2 == 0 ? 0.8f : 0.55f, 46, 50f, 0.5f, Hex(pal[qq, 0]), Hex(pal[qq, 1]), 11 + qq));
+            }
+            Mesh frondA = fronds[0], frondB = fronds[1];
+            Material fol = Mat("FFFFFF", "foliage");
+            for (int k = 0; k < 11; k++)
+            {
+                bool upper = k >= 7;
+                float pitch = upper ? Rnd(-35f, -15f) : Rnd(-5f, 18f);
+                Part("Frond", root, fronds[upper ? 1 + (k % 3) : (k % 4)], fol, top, new Vector3(pitch, k * (360f / 11f) + Rnd(-10f, 10f), Rnd(-8f, 8f)), Vector3.one * Rnd(0.9f, 1.08f));
+            }
+            Part("Dry Frond", root, frondB, Mat("B59B6A", "foliage"), top + Vector3.down * 0.15f, new Vector3(55f, 200f, 0f), Vector3.one * 0.85f);
+            Mesh nut = CachedMesh("CoconutR", () => MeshRock(2, 9, 0.35f));
+            for (int k = 0; k < 3; k++)
+                Part("Coconut", root, nut, Mat("5E4630", "wood"), top + Quaternion.Euler(0f, k * 120f, 0f) * new Vector3(0.12f, -0.16f, 0f), Vector3.zero, Vector3.one * 0.13f);
+            var fallen = Group("Fallen Frond", parent, Ground(-10.2f, 4.0f, 0.04f), 60f);
+            Part("Frond", fallen, frondA, Mat("C2A673", "foliage"), Vector3.zero, new Vector3(8f, 0f, 0f), new Vector3(0.8f, 0.4f, 0.8f));
+        }
+
+        static Vector3 PalmTrunkPoint(float H, float s)
+        {
+            return new Vector3(-0.9f * s * s + 0.15f * s, H * s, 0.25f * s * s);
+        }
+
+        static Mesh MeshPalmTrunk(float H, float R, int rings)
+        {
+            var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
+            int sides = 14, segs = rings * 4;
+            for (int k = 0; k <= segs; k++)
+            {
+                float s = (float)k / segs;
+                Vector3 c0 = PalmTrunkPoint(H, s);
+                Vector3 c1 = PalmTrunkPoint(H, Mathf.Min(1f, s + 0.01f)) - PalmTrunkPoint(H, Mathf.Max(0f, s - 0.01f));
+                Quaternion q = Quaternion.FromToRotation(Vector3.up, c1.normalized);
+                float fr = (s * rings) % 1f;
+                float ring = 0.9f + 0.1f * Mathf.Pow(Mathf.Sin(Mathf.PI * fr), 0.35f);
+                float r = R * Mathf.Lerp(1.25f, 0.72f, Mathf.Pow(s, 0.6f)) * ring * (s < 0.04f ? 1.25f : 1f);
+                float shade = 0.88f + 0.12f * Mathf.Sin(Mathf.PI * fr);
+                for (int j = 0; j <= sides; j++)
+                {
+                    float a = j * Mathf.PI * 2f / sides;
+                    v.Add(c0 + q * new Vector3(Mathf.Cos(a) * r, 0f, Mathf.Sin(a) * r));
+                    col.Add(new Color(shade, shade * 0.98f, shade * 0.95f, 1f));
+                }
+            }
+            for (int k = 0; k < segs; k++)
+                for (int j = 0; j < sides; j++)
+                {
+                    int a = k * (sides + 1) + j, b = a + 1, cc = a + sides + 1, d = cc + 1;
+                    t.Add(a); t.Add(cc); t.Add(b); t.Add(b); t.Add(cc); t.Add(d);
+                }
+            var m = MakeMesh(v, t, col, null, null, "PalmTrunk");
+            return m;
+        }
+
+        // one blade strip: base -> tip, tapering, drooping
+        static void AddBlade(List<Vector3> v, List<int> t, List<Color> col, Vector3 b, Vector3 dir, Vector3 side, float len, float w, float droop, int segs, Color c0, Color c1)
+        {
+            int s0 = v.Count;
+            for (int k = 0; k <= segs; k++)
+            {
+                float f = (float)k / segs;
+                Vector3 p = b + dir * (len * f) + Vector3.down * (droop * len * f * f);
+                float ww = w * Mathf.Pow(Mathf.Max(0f, Mathf.Sin(Mathf.PI * Mathf.Clamp(f * 0.86f + 0.12f, 0f, 0.98f))), 0.6f) * (k == segs ? 0.08f : 1f);
+                Color cc = Color.Lerp(c0, c1, f);
+                v.Add(p - side * ww * 0.5f); v.Add(p + side * ww * 0.5f);
+                col.Add(cc); col.Add(cc);
+            }
+            for (int k = 0; k < segs; k++)
+            {
+                int a = s0 + 2 * k;
+                t.Add(a); t.Add(a + 2); t.Add(a + 1);
+                t.Add(a + 1); t.Add(a + 2); t.Add(a + 3);
+            }
+        }
+
+        // a frond / branch: curved spine with paired leaflets, in local space (forward = +z, up = +y)
+        static void AddFrond(List<Vector3> v, List<int> t, List<Color> col, Vector3 origin, Quaternion rot, float L, float leafLen, float leafW, float droop, int pairs, float leafAngle, float leafDroop, Color c0, Color c1, System.Random r, Color spineCol)
+        {
+            System.Func<float, Vector3> P = u => origin + rot * new Vector3(0f, L * (0.3f * u - droop * u * u), L * u);
+            Vector3 planeN = rot * Vector3.up, lateral = rot * Vector3.right;
+            // spine
+            int segs = 10, s0 = v.Count;
+            for (int k = 0; k <= segs; k++)
+            {
+                float s = (float)k / segs;
+                Vector3 p = P(s);
+                float w = L * 0.016f * (1f - 0.8f * s);
+                v.Add(p - lateral * w); v.Add(p + lateral * w); col.Add(spineCol); col.Add(spineCol);
+            }
+            for (int k = 0; k < segs; k++) { int a = s0 + 2 * k; t.Add(a); t.Add(a + 2); t.Add(a + 1); t.Add(a + 1); t.Add(a + 2); t.Add(a + 3); }
+            float th = leafAngle * Mathf.Deg2Rad;
+            for (int i = 0; i < pairs; i++)
+            {
+                float s = Mathf.Lerp(0.08f, 0.97f, i / (pairs - 1f));
+                Vector3 p = P(s);
+                Vector3 T = (P(Mathf.Min(1f, s + 0.01f)) - P(Mathf.Max(0f, s - 0.01f))).normalized;
+                for (int sd = -1; sd <= 1; sd += 2)
+                {
+                    float jitter = (float)r.NextDouble();
+                    float thj = th * (0.88f + 0.24f * (float)r.NextDouble());
+                    Vector3 dir = (T * Mathf.Cos(thj) + lateral * sd * Mathf.Sin(thj) + planeN * (0.06f + 0.14f * jitter)).normalized;
+                    Vector3 side = Vector3.Cross(planeN, dir).normalized;
+                    float len = leafLen * Mathf.Pow(Mathf.Max(0.02f, Mathf.Sin(Mathf.PI * Mathf.Clamp(s * 0.9f + 0.08f, 0f, 0.98f))), 0.55f) * (0.85f + 0.3f * jitter);
+                    Color tip = Color.Lerp(c1, c0, jitter * 0.4f);
+                    AddBlade(v, t, col, p, dir, side, len, leafW * (0.85f + 0.3f * jitter), leafDroop, 3, c0, tip);
+                }
+            }
+        }
+
+        static Mesh FoliageMesh(List<Vector3> v, List<int> t, List<Color> col, Vector3 center, Vector3 squash, float amount, string name)
+        {
+            var m = MakeMesh(v, t, col, null, null, name);
+            var nrm = m.normals; var vs = m.vertices;
+            for (int i = 0; i < nrm.Length; i++)
+            {
+                Vector3 o = Vector3.Scale(vs[i] - center, squash);
+                if (o.sqrMagnitude < 1e-6f) o = Vector3.up;
+                o.Normalize();
+                Vector3 n = nrm[i];
+                if (Vector3.Dot(n, o) < 0f) n = -n;
+                nrm[i] = Vector3.Lerp(n, o, amount).normalized;
+            }
+            m.normals = nrm;
+            return m;
+        }
+
+        static Mesh MeshFrondSingle(float L, float leafLen, float leafW, float droop, int pairs, float angle, float leafDroop, Color c0, Color c1, int seed)
+        {
+            var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
+            AddFrond(v, t, col, Vector3.zero, Quaternion.identity, L, leafLen, leafW, droop, pairs, angle, leafDroop, c0, c1, new System.Random(seed), Color.Lerp(c0, new Color(0.6f, 0.55f, 0.35f), 0.5f));
+            return FoliageMesh(v, t, col, new Vector3(0f, 0.6f, L * 0.4f), new Vector3(1f, 1f, 0.5f), 0.35f, "Frond");
+        }
+
+        static Mesh MeshPineTier(float R, int seed)
+        {
+            var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
+            var r = new System.Random(seed);
+            int nb = 12;
+            for (int b = 0; b < nb; b++)
+            {
+                float yaw = b * 360f / nb + (float)r.NextDouble() * 20f;
+                float pitch = 18f + (float)r.NextDouble() * 14f;
+                Quaternion q = Quaternion.Euler(pitch, yaw, 0f);
+                AddFrond(v, t, col, new Vector3(0f, (float)r.NextDouble() * 0.06f, 0f), q, R * (0.85f + 0.3f * (float)r.NextDouble()), R * 0.34f, R * 0.075f, 0.35f, 10, 42f, 0.35f, Hex("3D6B32"), Hex("8DB25E"), r, Hex("56703A"));
+            }
+            return FoliageMesh(v, t, col, new Vector3(0f, R * 0.15f, 0f), new Vector3(1f, 1.6f, 1f), 0.55f, "PineTier");
+        }
+
+        static Mesh MeshLeafClump(float R, int count, int seed, Color c0, Color c1)
+        {
+            var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
+            var r = new System.Random(seed);
+            Vector3 center = new Vector3(0f, R * 0.7f, 0f);
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 d;
+                do { d = new Vector3((float)r.NextDouble() * 2f - 1f, (float)r.NextDouble() * 2f - 1f, (float)r.NextDouble() * 2f - 1f); } while (d.sqrMagnitude > 1f || d.sqrMagnitude < 0.05f);
+                d.y = Mathf.Abs(d.y) * 0.9f - 0.15f;
+                Vector3 outward = d.normalized;
+                float rr = R * (0.55f + 0.45f * (float)r.NextDouble());
+                Vector3 p = center + new Vector3(outward.x * rr, outward.y * rr * 0.75f, outward.z * rr);
+                Vector3 rand = new Vector3((float)r.NextDouble() - 0.5f, (float)r.NextDouble() - 0.5f, (float)r.NextDouble() - 0.5f);
+                Vector3 dir = (outward + rand * 1.1f + Vector3.up * 0.2f).normalized;
+                Vector3 side = Vector3.Cross(outward, dir);
+                if (side.sqrMagnitude < 1e-4f) side = Vector3.Cross(Vector3.up, dir);
+                side.Normalize();
+                float shade = Mathf.Lerp(0.7f, 1.05f, Mathf.Clamp01(outward.y * 0.5f + 0.5f));
+                Color cc = Color.Lerp(c0, c1, (float)r.NextDouble()) * shade; cc.a = 1f;
+                AddBlade(v, t, col, p, dir, side, R * 0.2f * (0.8f + 0.4f * (float)r.NextDouble()), R * 0.1f, 0.15f, 2, cc * 0.85f, cc);
+            }
+            return FoliageMesh(v, t, col, center, new Vector3(1f, 1.3f, 1f), 0.6f, "LeafClump");
+        }
+
+        static Mesh MeshGrassClump(int count, int seed)
+        {
+            var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
+            var r = new System.Random(seed);
+            Color baseC = Hex("5F7A43"), tipC = Hex("C8B983"), midC = Hex("8E9A5A");
+            for (int i = 0; i < count; i++)
+            {
+                float a = (float)r.NextDouble() * Mathf.PI * 2f, rr = (float)r.NextDouble() * 0.12f;
+                Vector3 outward = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                float lean = Mathf.Lerp(8f, 38f, (float)r.NextDouble()) * Mathf.Deg2Rad;
+                Vector3 dir = (outward * Mathf.Sin(lean) + Vector3.up * Mathf.Cos(lean)).normalized;
+                Vector3 side = Vector3.Cross(Vector3.up, outward).normalized;
+                float len = Mathf.Lerp(0.3f, 0.85f, (float)r.NextDouble());
+                Color tip = Color.Lerp(midC, tipC, (float)r.NextDouble());
+                AddBlade(v, t, col, outward * rr + Vector3.down * 0.02f, dir, side, len, 0.03f, 0.3f, 4, baseC, tip);
+            }
+            return FoliageMesh(v, t, col, new Vector3(0f, 0.05f, 0f), new Vector3(1f, 0.6f, 1f), 0.35f, "Grass");
+        }
+
+        static float N3(Vector3 p)
+        {
+            return (Mathf.PerlinNoise(p.x + 31.7f, p.y + 11.3f) + Mathf.PerlinNoise(p.y + 5.1f, p.z + 77.9f) + Mathf.PerlinNoise(p.z + 49.2f, p.x + 3.3f)) / 1.5f - 1f;
+        }
+
+        static float SMin(float a, float b, float k)
+        {
+            float h = Mathf.Clamp01(0.5f + 0.5f * (b - a) / k);
+            return Mathf.Lerp(b, a, h) - k * h * (1f - h);
+        }
+
+        // natural rock: noise displacement + soft planar cuts + faint strata, smooth normals
+        static Mesh MeshRock(int subdiv, int seed, float rough)
+        {
+            Mesh ico = MeshIco(subdiv, seed, 0f);
+            var vs = ico.vertices; var tris = ico.triangles;
+            Object.DestroyImmediate(ico);
+            var r = new System.Random(seed * 7 + 3);
+            var planes = new List<Vector4>();
+            planes.Add(new Vector4(0f, -1f, 0f, 0.55f));
+            planes.Add(new Vector4(((float)r.NextDouble() - 0.5f) * 0.4f, 1f, ((float)r.NextDouble() - 0.5f) * 0.4f, 0.8f + (float)r.NextDouble() * 0.12f));
+            for (int k = 0; k < 4; k++)
+            {
+                float a = (float)r.NextDouble() * Mathf.PI * 2f;
+                planes.Add(new Vector4(Mathf.Cos(a), ((float)r.NextDouble() - 0.4f) * 0.8f, Mathf.Sin(a), 0.82f + (float)r.NextDouble() * 0.15f));
+            }
+            Vector3 off = new Vector3(seed * 1.7f, seed * 0.9f, seed * 2.3f);
+            var col = new List<Color>();
+            var nv = new List<Vector3>();
+            for (int i = 0; i < vs.Length; i++)
+            {
+                Vector3 d = vs[i].normalized;
+                float rad = 1f + rough * (0.4f * N3(d * 1.4f + off) + 0.22f * N3(d * 3.3f + off) + 0.1f * N3(d * 8.5f + off));
+                foreach (var pl in planes)
+                {
+                    Vector3 pn = new Vector3(pl.x, pl.y, pl.z).normalized;
+                    float dd = Vector3.Dot(d, pn);
+                    if (dd > 0.05f) rad = SMin(rad, pl.w / dd, 0.03f);
+                }
+                Vector3 tiltAx = new Vector3(0.25f * Mathf.Sin(seed * 1.3f), 1f, 0.25f * Mathf.Cos(seed * 0.7f)).normalized;
+                float sp = Vector3.Dot(d, tiltAx) * 7f + N3(d * 1.7f + off) * 3.2f + N3(d * 4.1f + off) * 0.6f;
+                float fr = sp - Mathf.Floor(sp);
+                float ledge = fr < 0.82f ? Mathf.SmoothStep(0f, 1f, fr / 0.82f) : 1f - (fr - 0.82f) / 0.18f;
+                rad += 0.014f * ledge * (0.5f + 0.5f * Mathf.PerlinNoise(d.x * 3f + seed, d.z * 3f));
+                nv.Add(d * rad);
+                float band = 0.94f + 0.06f * Mathf.Sin(sp * 6.2831f * 0.5f);
+                float cv = Mathf.Clamp((0.86f + (rad - 0.9f) * 0.6f + 0.06f * N3(d * 5f + off)) * band * (fr > 0.82f ? 0.9f : 1f), 0.65f, 1.08f);
+                col.Add(new Color(cv, cv, cv * 0.98f, 1f));
+            }
+            return MakeMesh(nv, new List<int>(tris), col, null, null, "Rock");
+        }
+
+        
+        static void Boulder(Transform parent, Vector3 pos, float size, string hex, bool shadow)
+        {
+            int variant = rng.Next(6);
+            Mesh m = CachedMesh("RockT" + variant, () => MeshRock(5, 200 + variant, 0.34f));
+            Vector3 sc = new Vector3(size * Rnd(0.95f, 1.25f), size * Rnd(0.62f, 0.85f), size * Rnd(0.85f, 1.1f)) * 0.55f;
+            Part("Boulder", parent, m, Mat(hex, "rock"), pos + Vector3.up * size * 0.3f, new Vector3(Rnd(-8f, 8f), Rnd(0f, 360f), Rnd(-8f, 8f)), sc);
+            if (shadow && pos.y > -0.3f) ContactShadow(new Vector3(pos.x, SandHeight(pos.x, pos.z), pos.z), Mathf.Max(sc.x, sc.z) * 1.35f, 0.55f);
+        }
+
+        static void WaterRock(Transform parent, Vector3 sandPos, float size, string hex)
+        {
+            int variant = rng.Next(6);
+            Mesh m = CachedMesh("RockT" + variant, () => MeshRock(5, 200 + variant, 0.34f));
+            float R = size * 0.55f * 1.05f, VH = size * 0.55f * 0.78f;
+            float cy = sandPos.y + VH * 0.55f;
+            Part("Water Rock", parent, m, Mat(hex, "rock"), new Vector3(sandPos.x, cy, sandPos.z), new Vector3(0f, Rnd(0f, 360f), 0f), new Vector3(R, VH, R * 0.92f));
+            float dy = Mathf.Clamp01(Mathf.Abs(cy) / VH);
+            float wr = R * 0.92f * Mathf.Sqrt(Mathf.Max(0f, 1f - dy * dy));
+            if (cy + VH > 0.05f && waterRocks.Count < 6) waterRocks.Add(new Vector4(sandPos.x, sandPos.z, Mathf.Max(0.2f, wr), 0f));
+        }
+
+        static void Pebble(Transform parent, Vector3 pos, float size, string hex)
+        {
+            int variant = rng.Next(4);
+            Mesh m = CachedMesh("PebbleT" + variant, () => MeshRock(3, 300 + variant, 0.2f));
+            Part("Pebble", parent, m, Mat(hex, "rock"), pos + Vector3.up * size * 0.18f, new Vector3(0f, Rnd(0f, 360f), 0f), new Vector3(size * 1.2f, size * 0.55f, size));
+        }
+
+        static void PineCluster(Transform parent, Vector3 pos)
+        {
+            // semi-realistic pines: slim trunks, layered drooping needle branches
+            var root = Group("Pine Cluster", parent, pos, Rnd(0f, 360f));
+            int n = rng.Next(2, 4);
+            Material fol = Mat("FFFFFF", "foliage");
+            for (int i = 0; i < n; i++)
+            {
+                float s = Rnd(0.8f, 1.35f);
+                Vector3 lp = new Vector3(Rnd(-0.6f, 0.6f), 0f, Rnd(-0.6f, 0.6f));
+                Part("Pine Trunk", root, CachedMesh("PineTrunkR", () => MeshCyl(10, 0.07f, 0.025f, 2.3f, true)), Mat("6B5440", "bark"), lp, Vector3.zero, Vector3.one * s);
+                Part("Pine Core", root, CachedMesh("PineCore2", () => MeshCyl(12, 0.2f, 0.02f, 1.7f, true)), Mat("4C7A3C", "plant"), lp + new Vector3(0f, 0.45f * s, 0f), Vector3.zero, Vector3.one * s);
+                int tiers = 6;
+                for (int k = 0; k < tiers; k++)
+                {
+                    int kk = k;
+                    float f = k / (tiers - 1f);
+                    Part("Pine Tier", root, CachedMesh("PineTierG" + kk, () => MeshPineTier(Mathf.Lerp(0.85f, 0.22f, kk / 5f), 500 + kk)), fol, lp + new Vector3(0f, (0.45f + f * 1.75f) * s, 0f), new Vector3(0f, Rnd(0f, 360f), 0f), Vector3.one * s);
+                }
+            }
+            ContactShadow(pos, 1.1f, 0.5f);
+        }
+
+        static void Shrub(Transform parent, Vector3 pos)
+        {
+            // leafy shrub: clumps of many small leaves + small muted flowers
+            var root = Group("Shrub", parent, pos, Rnd(0f, 360f));
+            string[] flowers = { "D99AB3", "A893C9", "E3C873", "F2EEE6", "D9A0BF", "9C88C2", "DDA06E" };
+            Material fol = Mat("FFFFFF", "foliage");
+            int clumps = rng.Next(2, 4);
+            float maxY = 0.3f;
+            for (int i = 0; i < clumps; i++)
+            {
+                float s = Rnd(0.75f, 1.15f);
+                int v = rng.Next(4);
+                Vector3 lp = new Vector3(Rnd(-0.3f, 0.3f), 0f, Rnd(-0.3f, 0.3f));
+                Part("Leaves", root, CachedMesh("LeafClumpG" + v, () => MeshLeafClump(0.45f, 260, 600 + v, Hex(v % 2 == 0 ? "467A33" : "557F38"), Hex(v % 2 == 0 ? "93B45A" : "A6BE63"))), fol, lp, new Vector3(0f, Rnd(0f, 360f), 0f), new Vector3(s, s * Rnd(0.8f, 1f), s));
+                maxY = Mathf.Max(maxY, 0.45f * 1.4f * s);
+            }
+            Mesh f = CachedMesh("FlowerR", () => MeshIco(1, 77, 0.0f));
+            int nf = rng.Next(4, 12);
+            for (int i = 0; i < nf; i++)
+            {
+                float a = Rnd(0f, Mathf.PI * 2f), r = Rnd(0.05f, 0.4f);
+                Part("Flower", root, f, Mat(flowers[rng.Next(flowers.Length)], "flower"), new Vector3(Mathf.Cos(a) * r, maxY * Rnd(0.55f, 0.95f), Mathf.Sin(a) * r), Vector3.zero, Vector3.one * Rnd(0.035f, 0.06f));
+            }
+            ContactShadow(pos, 0.65f, 0.45f);
+        }
+
+        static void GrassTuft(Transform parent, Vector3 pos)
+        {
+            var root = Group("Dune Grass", parent, pos, Rnd(0f, 360f));
+            int v = rng.Next(3);
+            Part("Blades", root, CachedMesh("GrassClump" + v, () => MeshGrassClump(36, 700 + v)), Mat("FFFFFF", "grass"), Vector3.zero, Vector3.zero, Vector3.one * Rnd(0.8f, 1.2f));
+        }
+
+        
+        static void Shell(Transform parent, Vector3 pos)
+        {
+            string[] h = { "F7C2BA", "FFF0DC", "F3C9AE", "F2B1C4", "E9D2F0" };
+            if (rng.NextDouble() < 0.65)
+                Part("Seashell", parent, CachedMesh("Shell", () => MeshShell()), Mat(h[rng.Next(h.Length)], "shell"), pos + Vector3.up * 0.01f, new Vector3(Rnd(-8f, 8f), Rnd(0f, 360f), 0f), Vector3.one * Rnd(0.8f, 1.25f));
+            else
+                Part("Spiral Shell", parent, CachedMesh("SpiralShell", () => MeshCyl(12, 0.12f, 0.0f, 0.36f, true)), Mat(h[rng.Next(h.Length)], "shell"), pos + Vector3.up * 0.09f, new Vector3(0f, Rnd(0f, 360f), 80f), Vector3.one * Rnd(0.8f, 1.2f));
+        }
+
+        static void Starfish(Transform parent, Vector3 pos, string hex)
+        {
+            var root = Group("Starfish", parent, pos + Vector3.up * 0.04f, Rnd(0f, 72f));
+            Mesh arm = CachedMesh("StarArm", () => MeshCyl(8, 0.12f, 0.035f, 0.42f, true));
+            Material m = Mat(hex, "shell");
+            for (int k = 0; k < 5; k++) Part("Arm", root, arm, m, Vector3.zero, new Vector3(90f, k * 72f, 0f), new Vector3(1f, 1f, 0.45f));
+            Part("Center", root, CachedMesh("StarCenter", () => MeshIco(2, 55, 0.0f)), m, Vector3.zero, Vector3.zero, new Vector3(0.15f, 0.06f, 0.15f));
+        }
+
+        static void Driftwood(Transform parent, Vector3 pos)
+        {
+            var root = Group("Driftwood", parent, pos + Vector3.up * 0.08f, Rnd(0f, 360f));
+            Material m = Mat(rng.NextDouble() < 0.5 ? "C2AE93" : "A89276", "wood");
+            float len = Rnd(1.2f, 2.0f);
+            Part("Log", root, CachedMesh("Drift", () => MeshCyl(12, 0.15f, 0.08f, 1f, true)), m, new Vector3(-len * 0.5f, 0f, 0f), new Vector3(0f, 0f, -90f), new Vector3(1f, len, 1f));
+            Part("Branch", root, CachedMesh("DriftBranch", () => MeshCyl(8, 0.06f, 0.025f, 0.6f, true)), m, new Vector3(len * 0.1f, 0.02f, 0f), new Vector3(0f, 0f, -60f), Vector3.one);
+            ContactShadow(pos, len * 0.55f, 0.4f);
+        }
+
+        static void Duck(Transform parent, Vector3 pos)
+        {
+            var root = Group("Duck", parent, pos, Rnd(0f, 360f));
+            Mesh ball = CachedMesh("Ball", () => MeshIco(2, 12, 0f));
+            Part("Body", root, ball, Mat("FFF3D6", "plastic"), Vector3.zero, Vector3.zero, new Vector3(0.36f, 0.24f, 0.5f));
+            Part("Tail", root, ball, Mat("FFF3D6", "plastic"), new Vector3(0f, 0.08f, -0.24f), new Vector3(-30f, 0f, 0f), new Vector3(0.14f, 0.1f, 0.18f));
+            Part("Head", root, ball, Mat("FFF3D6", "plastic"), new Vector3(0f, 0.24f, 0.18f), Vector3.zero, Vector3.one * 0.22f);
+            Part("Beak", root, ball, Mat("F29A3A", "plastic"), new Vector3(0f, 0.22f, 0.32f), Vector3.zero, new Vector3(0.1f, 0.05f, 0.12f));
+            Part("Eye", root, ball, Mat("2A2420", "plastic"), new Vector3(0.09f, 0.28f, 0.25f), Vector3.zero, Vector3.one * 0.035f);
+            Part("Eye", root, ball, Mat("2A2420", "plastic"), new Vector3(-0.09f, 0.28f, 0.25f), Vector3.zero, Vector3.one * 0.035f);
+            if (waterRocks.Count < 6) waterRocks.Add(new Vector4(pos.x, pos.z, 0.28f, 0f));
+        }
+
+        static void Seaweed(Transform parent, Vector3 pos)
+        {
+            var root = Group("Seaweed", parent, pos, Rnd(0f, 360f));
+            Mesh blade = CachedMesh("Kelp", () => MeshCyl(8, 0.5f, 0.0f, 1f, true));
+            string[] g = { "3E8E5A", "5AA867", "2F7A52", "6BAF4F" };
+            float maxH = Mathf.Max(0.3f, -pos.y * 0.85f);
+            int n = rng.Next(4, 8);
+            for (int i = 0; i < n; i++)
+                Part("Kelp", root, blade, Mat(g[rng.Next(g.Length)], "plant"), new Vector3(Rnd(-0.18f, 0.18f), 0f, Rnd(-0.18f, 0.18f)), new Vector3(Rnd(-15f, 15f), Rnd(0f, 360f), Rnd(-15f, 15f)), new Vector3(0.14f, Mathf.Min(maxH, Rnd(0.6f, 1.4f)), 0.07f));
+        }
+
+        static void Coral(Transform parent, Vector3 pos, string hex)
+        {
+            var root = Group("Coral", parent, pos, Rnd(0f, 360f));
+            Material m = Mat(hex, "coral");
+            float maxH = Mathf.Max(0.25f, -pos.y * 0.75f);
+            if (rng.NextDouble() < 0.35)
+            {
+                Part("Brain Coral", root, CachedMesh("BrainCoral", () => MeshIco(3, 88, 0.12f)), m, new Vector3(0f, 0.08f, 0f), Vector3.zero, new Vector3(0.38f, 0.24f, 0.34f) * Rnd(0.8f, 1.3f));
+                return;
+            }
+            Mesh br = CachedMesh("CoralBranch", () => MeshCyl(8, 0.07f, 0.045f, 1f, true));
+            Mesh tip = CachedMesh("CoralTip", () => MeshIco(2, 66, 0.08f));
+            int n = rng.Next(4, 8);
+            for (int i = 0; i < n; i++)
+            {
+                float h = Mathf.Min(maxH, Rnd(0.3f, 0.7f));
+                Quaternion q = Quaternion.Euler(Rnd(-35f, 35f), Rnd(0f, 360f), Rnd(-35f, 35f));
+                Part("Branch", root, br, m, Vector3.zero, q.eulerAngles, new Vector3(1f, h, 1f));
+                Part("Tip", root, tip, m, q * new Vector3(0f, h, 0f), Vector3.zero, Vector3.one * 0.1f);
+                if (rng.NextDouble() < 0.5)
+                {
+                    Quaternion q2 = q * Quaternion.Euler(Rnd(25f, 45f), Rnd(0f, 360f), 0f);
+                    Vector3 basePos = q * new Vector3(0f, h * 0.55f, 0f);
+                    Part("Twig", root, br, m, basePos, q2.eulerAngles, new Vector3(0.7f, h * 0.45f, 0.7f));
+                    Part("Tip", root, tip, m, basePos + q2 * new Vector3(0f, h * 0.45f, 0f), Vector3.zero, Vector3.one * 0.08f);
+                }
+            }
+        }
+
+        // ================================================================ smooth mesh helpers (no flat shading)
+        static Mesh MeshBox() { return MeshRoundedBox(0.16f, 10); }
+
+        static Mesh MeshRoundedBox(float r, int N)
+        {
+            var v = new List<Vector3>(); var t = new List<int>();
+            var map = new Dictionary<Vector3Int, int>();
+            Vector3[] normals = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
+            foreach (var n in normals)
+            {
+                Vector3 u = Mathf.Abs(n.y) > 0.5f ? Vector3.right : Vector3.up;
+                Vector3 w = Vector3.Cross(n, u);
+                var idx = new int[N + 1, N + 1];
+                for (int i = 0; i <= N; i++)
+                    for (int j = 0; j <= N; j++)
+                    {
+                        Vector3 p = n * 0.5f + u * ((float)i / N - 0.5f) + w * ((float)j / N - 0.5f);
+                        var key = new Vector3Int(Mathf.RoundToInt(p.x * 1000f), Mathf.RoundToInt(p.y * 1000f), Mathf.RoundToInt(p.z * 1000f));
+                        int id;
+                        if (!map.TryGetValue(key, out id))
+                        {
+                            float lim = 0.5f - r;
+                            Vector3 inner = new Vector3(Mathf.Clamp(p.x, -lim, lim), Mathf.Clamp(p.y, -lim, lim), Mathf.Clamp(p.z, -lim, lim));
+                            Vector3 d = p - inner;
+                            Vector3 q = d.sqrMagnitude > 1e-8f ? inner + d.normalized * r : p;
+                            id = v.Count; v.Add(q); map[key] = id;
+                        }
+                        idx[i, j] = id;
+                    }
+                for (int i = 0; i < N; i++)
+                    for (int j = 0; j < N; j++)
+                    {
+                        t.Add(idx[i, j]); t.Add(idx[i + 1, j]); t.Add(idx[i, j + 1]);
+                        t.Add(idx[i + 1, j]); t.Add(idx[i + 1, j + 1]); t.Add(idx[i, j + 1]);
+                    }
+            }
+            return MakeMesh(v, t, null, null, Vector3.zero, "RoundedBox");
+        }
+
+        static Mesh Lathe(List<Vector2> prof, int sides, string name)
+        {
+            var v = new List<Vector3>(); var t = new List<int>();
+            for (int k = 0; k < prof.Count; k++)
+                for (int s = 0; s < sides; s++)
+                {
+                    float a = s * Mathf.PI * 2f / sides;
+                    v.Add(new Vector3(Mathf.Cos(a) * prof[k].x, prof[k].y, Mathf.Sin(a) * prof[k].x));
+                }
+            for (int k = 0; k < prof.Count - 1; k++)
+                for (int s = 0; s < sides; s++)
+                {
+                    int a = k * sides + s, b = k * sides + (s + 1) % sides, c = (k + 1) * sides + s, d = (k + 1) * sides + (s + 1) % sides;
+                    t.Add(a); t.Add(c); t.Add(d); t.Add(a); t.Add(d); t.Add(b);
+                }
+            return MakeMesh(v, t, null, null, null, name);
+        }
+
+        static Mesh MeshCyl(int sides, float rBot, float rTop, float h, bool capTop)
+        {
+            sides = Mathf.Max(sides, 8);
+            float b = Mathf.Min(Mathf.Min(rBot, rTop > 0f ? rTop : rBot), h) * 0.3f;
+            var prof = new List<Vector2> { new Vector2(0f, 0f), new Vector2(Mathf.Max(0f, rBot - b), 0f) };
+            for (int a = 1; a <= 3; a++) { float ang = a * 30f * Mathf.Deg2Rad; prof.Add(new Vector2(rBot - b + b * Mathf.Sin(ang), b - b * Mathf.Cos(ang))); }
+            if (rTop > 0f)
+            {
+                for (int a = 0; a <= 3; a++) { float ang = a * 30f * Mathf.Deg2Rad; prof.Add(new Vector2(rTop - b + b * Mathf.Cos(ang), h - b + b * Mathf.Sin(ang))); }
+                prof.Add(new Vector2(0f, h));
+            }
+            else
+            {
+                prof.Add(new Vector2(rBot * 0.62f, h * 0.45f));
+                prof.Add(new Vector2(rBot * 0.25f, h * 0.85f));
+                prof.Add(new Vector2(0f, h));
+            }
+            return Lathe(prof, sides, "Cyl");
+        }
+
+        static Mesh MeshBlade() { return MeshCyl(6, 0.5f, 0f, 1f, true); }
+
+        static Mesh MeshShell()
+        {
+            var m = MeshCyl(18, 0.2f, 0f, 0.12f, true);
+            var v = m.vertices;
+            for (int i = 0; i < v.Length; i++)
+            {
+                float ang = Mathf.Atan2(v[i].z, v[i].x), r = Mathf.Sqrt(v[i].x * v[i].x + v[i].z * v[i].z);
+                v[i].y += 0.018f * Mathf.Cos(ang * 9f) * (r / 0.2f);
+                v[i].z *= 1.25f;
+            }
+            m.vertices = v;
+            m.RecalculateNormals();
+            m.RecalculateBounds();
+            return m;
+        }
+
+        static Mesh MeshArc(float R, float tube, int segs, int sides)
+        {
+            var v = new List<Vector3>(); var t = new List<int>(); var centers = new List<Vector3>();
+            for (int i = 0; i <= segs; i++)
+            {
+                float th = Mathf.PI * i / segs;
+                Vector3 c = new Vector3(Mathf.Cos(th) * R, Mathf.Sin(th) * R, 0f);
+                Vector3 n1 = new Vector3(Mathf.Cos(th), Mathf.Sin(th), 0f);
+                centers.Add(c);
+                for (int s = 0; s < sides; s++)
+                {
+                    float ph = s * Mathf.PI * 2f / sides;
+                    v.Add(c + (n1 * Mathf.Cos(ph) + Vector3.forward * Mathf.Sin(ph)) * tube);
+                }
+            }
+            for (int i = 0; i < segs; i++)
+                for (int s = 0; s < sides; s++)
+                {
+                    int a = i * sides + s, b = i * sides + (s + 1) % sides, c = (i + 1) * sides + s, d = (i + 1) * sides + (s + 1) % sides;
+                    Vector3 cc = (centers[i] + centers[i + 1]) * 0.5f;
+                    AddOriented(v, t, a, c, d, cc); AddOriented(v, t, a, d, b, cc);
+                }
+            return MakeMesh(v, t, null, null, null, "Arc");
+        }
+
+        static void AddOriented(List<Vector3> v, List<int> t, int a, int b, int c, Vector3 center)
+        {
+            Vector3 n = Vector3.Cross(v[b] - v[a], v[c] - v[a]);
+            if (Vector3.Dot(n, (v[a] + v[b] + v[c]) / 3f - center) < 0f) { t.Add(a); t.Add(c); t.Add(b); }
+            else { t.Add(a); t.Add(b); t.Add(c); }
+        }
+
+        static Mesh MeshLeaf()
+        {
+            var v = new List<Vector3>(); var t = new List<int>();
+            int L = 12, W = 6;
+            for (int side = 0; side < 2; side++)
+            {
+                int start = v.Count;
+                for (int i = 0; i <= L; i++)
+                {
+                    float z = (float)i / L;
+                    float width = 0.3f * Mathf.Pow(Mathf.Sin(Mathf.PI * Mathf.Clamp(z * 0.95f + 0.04f, 0f, 1f)), 0.7f);
+                    for (int j = 0; j <= W; j++)
+                    {
+                        float x = ((float)j / W - 0.5f) * 2f * width;
+                        float y = -0.35f * z * z + Mathf.Abs(x) * 0.25f - (side == 1 ? 0.012f : 0f);
+                        v.Add(new Vector3(x, y, z));
+                    }
+                }
+                for (int i = 0; i < L; i++)
+                    for (int j = 0; j < W; j++)
+                    {
+                        int a = start + i * (W + 1) + j, b = a + 1, c = a + W + 1, d = c + 1;
+                        if (side == 0) { t.Add(a); t.Add(c); t.Add(b); t.Add(b); t.Add(c); t.Add(d); }
+                        else { t.Add(a); t.Add(b); t.Add(c); t.Add(b); t.Add(d); t.Add(c); }
+                    }
+            }
+            return MakeMesh(v, t, null, null, null, "Leaf");
+        }
+
+        static Mesh MeshQuad()
+        {
+            var v = new List<Vector3> { new Vector3(-0.5f, 0f, -0.5f), new Vector3(0.5f, 0f, -0.5f), new Vector3(-0.5f, 0f, 0.5f), new Vector3(0.5f, 0f, 0.5f) };
+            var uv = new List<Vector2> { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f) };
+            var t = new List<int> { 0, 2, 1, 1, 2, 3 };
+            return MakeMesh(v, t, null, uv, null, "Quad");
+        }
+
+        static Mesh MeshIco(int subdiv, int seed, float jitter)
+        {
+            float g = (1f + Mathf.Sqrt(5f)) / 2f;
+            var v = new List<Vector3> {
+                new Vector3(-1, g, 0), new Vector3(1, g, 0), new Vector3(-1, -g, 0), new Vector3(1, -g, 0),
+                new Vector3(0, -1, g), new Vector3(0, 1, g), new Vector3(0, -1, -g), new Vector3(0, 1, -g),
+                new Vector3(g, 0, -1), new Vector3(g, 0, 1), new Vector3(-g, 0, -1), new Vector3(-g, 0, 1) };
+            for (int i = 0; i < v.Count; i++) v[i] = v[i].normalized;
+            var t = new List<int> { 0,11,5, 0,5,1, 0,1,7, 0,7,10, 0,10,11, 1,5,9, 5,11,4, 11,10,2, 10,7,6, 7,1,8,
+                                    3,9,4, 3,4,2, 3,2,6, 3,6,8, 3,8,9, 4,9,5, 2,4,11, 6,2,10, 8,6,7, 9,8,1 };
+            for (int s = 0; s < subdiv; s++)
+            {
+                var cache = new Dictionary<long, int>();
+                var nt = new List<int>();
+                for (int k = 0; k < t.Count; k += 3)
+                {
+                    int a = t[k], b = t[k + 1], c = t[k + 2];
+                    int ab = Mid(v, cache, a, b), bc = Mid(v, cache, b, c), ca = Mid(v, cache, c, a);
+                    nt.AddRange(new[] { a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca });
+                }
+                t = nt;
+            }
+            float sd = seed * 0.731f;
+            var r = new System.Random(seed);
+            var cols = new List<Color>();
+            for (int i = 0; i < v.Count; i++)
+            {
+                Vector3 d = v[i];
+                float amp = jitter * (Mathf.Sin(d.x * 2.3f + sd) * 0.5f + Mathf.Sin(d.y * 3.1f + sd * 1.7f) * 0.35f + Mathf.Sin(d.z * 2.7f + sd * 0.6f) * 0.45f + Mathf.Sin((d.x + d.z) * 4.1f + sd) * 0.2f);
+                v[i] = d * (1f + amp);
+                float j = 1f + ((float)r.NextDouble() - 0.5f) * 0.06f + d.y * 0.04f;
+                cols.Add(new Color(j, j, j, 1f));
+            }
+            return MakeMesh(v, t, cols, null, Vector3.zero, "Ico");
+        }
+
+        static int Mid(List<Vector3> v, Dictionary<long, int> cache, int a, int b)
+        {
+            long key = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
+            int idx;
+            if (cache.TryGetValue(key, out idx)) return idx;
+            v.Add(((v[a] + v[b]) * 0.5f).normalized);
+            cache[key] = v.Count - 1;
+            return v.Count - 1;
+        }
+
+        // Shared vertices + RecalculateNormals = smooth shading. vertColors are sRGB per vertex.
+        static int nanCount = 0;
+        static Mesh MakeMesh(IList<Vector3> v, IList<int> t, IList<Color> vertColors, IList<Vector2> uvs, Vector3? center, string name)
+        {
+            var idx = new int[t.Count];
+            for (int k = 0; k < t.Count; k += 3)
+            {
+                int i0 = t[k], i1 = t[k + 1], i2 = t[k + 2];
+                if (center.HasValue)
+                {
+                    Vector3 a = v[i0], b = v[i1], c = v[i2];
+                    if (Vector3.Dot(Vector3.Cross(b - a, c - a), (a + b + c) / 3f - center.Value) < 0f) { int tmp = i1; i1 = i2; i2 = tmp; }
+                }
+                idx[k] = i0; idx[k + 1] = i1; idx[k + 2] = i2;
+            }
+            var verts = new Vector3[v.Count];
+            var cols = new Color[v.Count];
+            for (int i = 0; i < v.Count; i++)
+            {
+                Vector3 vv = v[i];
+                if (float.IsNaN(vv.x) || float.IsNaN(vv.y) || float.IsNaN(vv.z) || float.IsInfinity(vv.x) || float.IsInfinity(vv.y) || float.IsInfinity(vv.z)) { vv = Vector3.zero; nanCount++; }
+                verts[i] = vv;
+                Color c = vertColors != null ? vertColors[i].linear : Color.white;
+                c.a = 1f;
+                cols[i] = c;
+            }
+            var m = new Mesh { name = name };
+            if (verts.Length > 65000) m.indexFormat = IndexFormat.UInt32;
+            m.vertices = verts;
+            m.colors = cols;
+            if (uvs != null) { var uv = new Vector2[v.Count]; for (int i = 0; i < v.Count; i++) uv[i] = uvs[i]; m.uv = uv; }
+            m.triangles = idx;
+            m.RecalculateNormals();
+            m.RecalculateBounds();
+            return m;
+        }
+
+        static Mesh CachedMesh(string key, System.Func<Mesh> make)
+        {
+            Mesh m;
+            if (meshCache.TryGetValue(key, out m) && m != null) return m;
+            int nan0 = nanCount;
+            Mesh made = make();
+            int mv = made.vertexCount;
+            m = SaveMesh(made, "V3_" + key);
+            meshCache[key] = m;
+            if (mv == 0 || m.vertexCount == 0 || nanCount != nan0) notes.Add("MESH WARNING " + key + ": made v=" + mv + ", saved v=" + m.vertexCount + ", NaN verts fixed=" + (nanCount - nan0));
+            return m;
+        }
+
+        static Mesh SaveMesh(Mesh m, string name)
+        {
+            string p = MeshDir + "/" + name + ".asset";
+            m.name = name;
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(p);
+            if (existing != null)
+            {
+                existing.Clear();
+                EditorUtility.CopySerialized(m, existing);
+                Object.DestroyImmediate(m);
+                EditorUtility.SetDirty(existing);
+                return existing;
+            }
+            AssetDatabase.CreateAsset(m, p);
+            return m;
+        }
+
+        // ================================================================ object / material helpers
+        static Transform Group(string name, Transform parent, Vector3 pos, float yaw)
+        {
+            var t = new GameObject(name).transform;
+            t.SetParent(parent, false);
+            t.position = pos;
+            t.rotation = Quaternion.Euler(0f, yaw, 0f);
+            return t;
+        }
+
+        static GameObject Part(string name, Transform parent, Mesh mesh, Material mat, Vector3 localPos, Vector3 localEuler, Vector3 localScale)
+        {
+            var go = new GameObject(name);
+            if (parent != null) go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = Quaternion.Euler(localEuler);
+            go.transform.localScale = localScale;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        static void SetupWater(Material m)
+        {
+            m.SetColor("_ShallowColor", Hex("B4EFE4"));
+            m.SetColor("_MidColor", Hex("1FC9C6"));
+            m.SetColor("_DeepColor", Hex("0F74A0"));
+            m.SetColor("_GreenColor", Hex("49C98D"));
+            m.SetFloat("_GreenAmount", 0.45f);
+            m.SetFloat("_ShallowAlpha", 0.04f);
+            m.SetFloat("_DeepAlpha", 0.78f);
+            m.SetFloat("_DeepDepth", 2.3f);
+            m.SetFloat("_WaveHeight", 0.07f);
+            m.SetFloat("_Refraction", 1f);
+            m.SetFloat("_RefractStrength", 0.025f);
+            m.SetFloat("_Gloss", 260f);
+            m.SetFloat("_SpecBoost", 1.6f);
+            m.SetColor("_GlowColor", new Color(0.25f, 1.6f, 2.6f, 1f));
+        }
+
+        static Material SandMat() { return Mat("FFFFFF", "sand"); }
+
+        static Material Mat(string hex, string kind)
+        {
+            string key = hex + "_" + kind;
+            Material m;
+            if (matCache.TryGetValue(key, out m) && m != null) return m;
+            m = GetOrCreateMat("V3_" + key, litShader);
+            m.SetColor("_BaseColor", Muted(Hex(hex), kind));
+            if (litIsCustom)
+            {
+                float bumpFine = 0f, bumpFineScale = 24f, ripple = 0f, roughVar = 0f, grain = 0f, transl = 0f, flipBack = 1f, cull = 2f;
+                float noise = 0.2f, noiseScale = 2f, bump = 0.2f, bumpScale = 4f, speckle = 0f, speckleScale = 14f, gloss = 24f, spec = 0.06f;
+                switch (kind)
+                {
+                    case "sand": noise = 0.25f; noiseScale = 0.5f; bump = 0.25f; bumpScale = 2.5f; speckle = 1f; speckleScale = 14f; gloss = 16f; spec = 0.04f; bumpFine = 0.6f; bumpFineScale = 26f; ripple = 1f; break;
+                    case "bark": noise = 0.35f; noiseScale = 3f; bump = 0.55f; bumpScale = 7f; grain = 1f; gloss = 10f; spec = 0.03f; bumpFine = 0.4f; bumpFineScale = 18f; break;
+                    case "foliage": noise = 0.18f; noiseScale = 2.5f; bump = 0.1f; bumpScale = 8f; gloss = 18f; spec = 0.05f; transl = 0.45f; flipBack = 0f; cull = 0f; break;
+                    case "thatch": noise = 0.25f; noiseScale = 4f; bump = 0.15f; bumpScale = 9f; gloss = 10f; spec = 0.02f; transl = 0.15f; flipBack = 0f; cull = 0f; break;
+                    case "grass": noise = 0.15f; noiseScale = 3f; bump = 0f; gloss = 14f; spec = 0.03f; transl = 0.5f; flipBack = 0f; cull = 0f; break;
+                    case "sandprop": noise = 0.2f; noiseScale = 2f; bump = 0.3f; bumpScale = 6f; speckle = 0.7f; speckleScale = 22f; gloss = 16f; spec = 0.04f; break;
+                    case "rock": noise = 0.4f; noiseScale = 0.9f; bump = 0.55f; bumpScale = 2.4f; speckle = 0.5f; speckleScale = 10f; gloss = 20f; spec = 0.08f; bumpFine = 0.7f; bumpFineScale = 9f; roughVar = 0.85f; break;
+                    case "wood": noise = 0.3f; noiseScale = 3f; bump = 0.3f; bumpScale = 5f; gloss = 24f; spec = 0.06f; break;
+                    case "plant": noise = 0.25f; noiseScale = 2.5f; bump = 0.25f; bumpScale = 6f; gloss = 30f; spec = 0.1f; break;
+                    case "flower": noise = 0.1f; bump = 0f; gloss = 40f; spec = 0.15f; break;
+                    case "plastic": noise = 0.05f; bump = 0.05f; gloss = 60f; spec = 0.25f; break;
+                    case "shell": noise = 0.15f; bump = 0.15f; bumpScale = 8f; gloss = 50f; spec = 0.2f; break;
+                    case "coral": noise = 0.3f; noiseScale = 4f; bump = 0.45f; bumpScale = 9f; gloss = 20f; spec = 0.05f; break;
+                }
+                m.SetFloat("_Noise", noise); m.SetFloat("_NoiseScale", noiseScale);
+                m.SetFloat("_Bump", bump); m.SetFloat("_BumpScale", bumpScale);
+                m.SetFloat("_Speckle", speckle); m.SetFloat("_SpeckleScale", speckleScale);
+                m.SetFloat("_Gloss", gloss); m.SetFloat("_Spec", spec);
+                m.SetFloat("_Wrap", 0.45f); m.SetFloat("_Caustics", 1f);
+                m.SetColor("_EmissionColor", Color.black);
+                m.SetFloat("_BumpFine", bumpFine); m.SetFloat("_BumpFineScale", bumpFineScale); m.SetFloat("_Ripple", ripple);
+                m.SetFloat("_RoughVar", roughVar); m.SetFloat("_Grain", grain); m.SetFloat("_Translucency", transl);
+                m.SetFloat("_FlipBack", flipBack); m.SetFloat("_Cull", cull);
+            }
+            else if (kind == "foliage" || kind == "grass" || kind == "thatch") { m.SetFloat("_Cull", 0f); }
+            else
+            {
+                m.SetFloat("_Smoothness", kind == "plastic" ? 0.5f : 0.15f);
+            }
+            EditorUtility.SetDirty(m);
+            matCache[key] = m;
+            return m;
+        }
+
+        // pull prop colours away from saturated toy colours toward natural, slightly greyed tones
+        static Color Muted(Color c, string kind)
+        {
+            float desat = 0.2f, dark = 1f;
+            switch (kind)
+            {
+                case "sand": desat = 0f; break;
+                case "sandprop": desat = 0.1f; break;
+                case "plant": case "foliage": case "grass": desat = 0.3f; dark = 0.92f; break;
+                case "flower": desat = 0.3f; break;
+                case "rock": desat = 0.25f; break;
+                case "wood": case "bark": desat = 0.25f; dark = 0.95f; break;
+                case "plastic": desat = 0.3f; break;
+                case "coral": desat = 0.35f; break;
+            }
+            float l = c.r * 0.299f + c.g * 0.587f + c.b * 0.114f;
+            Color o = Color.Lerp(c, new Color(l, l, l), desat) * dark;
+            o.a = c.a;
+            return o;
+        }
+
+        static Material EmissiveMat(string hex, float intensity)
+        {
+            string key = "E_" + hex + "_" + intensity.ToString("0.0");
+            Material m;
+            if (matCache.TryGetValue(key, out m) && m != null) return m;
+            m = GetOrCreateMat("V3_" + key.Replace('.', '_'), litShader);
+            Color c = Hex(hex);
+            m.SetColor("_BaseColor", c * 0.4f);
+            m.SetColor("_EmissionColor", c.linear * intensity);
+            if (!litIsCustom) m.EnableKeyword("_EMISSION");
+            else { m.SetFloat("_Noise", 0f); m.SetFloat("_Bump", 0f); m.SetFloat("_Speckle", 0f); m.SetFloat("_Spec", 0f); m.SetFloat("_Gloss", 8f); m.SetFloat("_Wrap", 0.45f); m.SetFloat("_Caustics", 0f); }
+            EditorUtility.SetDirty(m);
+            matCache[key] = m;
+            return m;
+        }
+
+        static Material GetOrCreateMat(string name, Shader s)
+        {
+            string p = MatDir + "/" + name + ".mat";
+            var m = AssetDatabase.LoadAssetAtPath<Material>(p);
+            if (m == null) { m = new Material(s); AssetDatabase.CreateAsset(m, p); }
+            else if (s != null && m.shader != s) m.shader = s;
+            return m;
+        }
+
+        static Color Hex(string hex) { Color c; ColorUtility.TryParseHtmlString("#" + hex, out c); return c; }
+
+        static void EnsureFolder(string path)
+        {
+            if (AssetDatabase.IsValidFolder(path)) return;
+            string parent = Path.GetDirectoryName(path).Replace('\\', '/');
+            EnsureFolder(parent);
+            AssetDatabase.CreateFolder(parent, Path.GetFileName(path));
+        }
+
+        // ================================================================ status + previews
+        static void WriteStatus()
+        {
+            try
+            {
+                var sb = new StringBuilder();
+                sb.AppendLine(Version);
+                sb.AppendLine("time=" + System.DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+                sb.AppendLine("water=" + lastWaterKind);
+                sb.AppendLine("litCustom=" + litIsCustom);
+                foreach (var n in notes) sb.AppendLine("note: " + n);
+                string[] names = { "SupraNova/CozyLit", "SupraNova/CozyWaterHLSL", "SupraNova/ContactShadow", "SupraNova/PastelGradientSky" };
+                foreach (var nm in names)
+                {
+                    var s = Shader.Find(nm);
+                    if (s == null) { sb.AppendLine("shader " + nm + ": NOT FOUND"); continue; }
+                    sb.AppendLine("shader " + nm + ": hasError=" + ShaderUtil.ShaderHasError(s));
+                    foreach (var msg in ShaderUtil.GetShaderMessages(s))
+                        sb.AppendLine("   " + msg.severity + " line " + msg.line + ": " + msg.message);
+                }
+                Directory.CreateDirectory(PreviewDir);
+                File.WriteAllText(StatusPath, sb.ToString());
+            }
+            catch (System.Exception e) { Debug.LogError("[CozyBeach] Could not write status: " + e); }
+        }
+
+        public static string RenderPreview(string fileName)
+        {
+            var cam = Camera.main;
+            if (cam == null) { var go = GameObject.Find("Main Camera"); if (go != null) cam = go.GetComponent<Camera>(); }
+            if (cam == null) { notes.Add("No Main Camera for preview."); return null; }
+            const int W = 1600, H = 900;
+            bool prevAsync = ShaderUtil.allowAsyncCompilation;
+            ShaderUtil.allowAsyncCompilation = false;
+            var rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            rt.antiAliasing = 4; rt.filterMode = FilterMode.Bilinear; rt.anisoLevel = 4;
+            var prevTarget = cam.targetTexture;
+            var prevActive = RenderTexture.active;
+            try
+            {
+                cam.targetTexture = rt;
+                cam.Render();
+                cam.Render();
+                RenderTexture.active = rt;
+                var tex = new Texture2D(W, H, TextureFormat.RGBA32, false);
+                tex.filterMode = FilterMode.Bilinear; tex.anisoLevel = 4;
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
+                tex.Apply();
+                Directory.CreateDirectory(PreviewDir);
+                string path = Path.Combine(PreviewDir, fileName);
+                File.WriteAllBytes(path, tex.EncodeToPNG());
+                Object.DestroyImmediate(tex);
+                notes.Add("Preview saved: " + path);
+                return path;
+            }
+            finally
+            {
+                RenderTexture.active = prevActive;
+                cam.targetTexture = prevTarget;
+                rt.Release();
+                Object.DestroyImmediate(rt);
+                ShaderUtil.allowAsyncCompilation = prevAsync;
+            }
+        }
+    }
+}

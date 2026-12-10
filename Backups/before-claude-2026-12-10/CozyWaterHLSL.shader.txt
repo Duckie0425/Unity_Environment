@@ -1,0 +1,244 @@
+// SupraNova - cozy shallow-ocean glass water (v3). Hand-written URP HLSL.
+// Smooth rippled glass: analytic wave normals + ripple noise, refraction via URP Opaque Texture,
+// shallow aqua -> turquoise -> teal/blue with a slow noise-driven drift toward green,
+// caustics, glossy spec + sparkles, soft white foam at the shore (depth baked in UV0.x by the builder),
+// foam rings + spreading ripple rings around rocks (_Rock0.._Rock5 = xz, waterline radius),
+// and bioluminescent cyan foam / wave edges at night (_CozyNight global, set by CozyLightingMode).
+Shader "SupraNova/CozyWaterHLSL"
+{
+    Properties
+    {
+        _ShallowColor ("Shallow (clear aqua)", Color) = (0.80, 0.97, 0.93, 1)
+        _MidColor ("Mid (vivid turquoise)", Color) = (0.12, 0.80, 0.80, 1)
+        _DeepColor ("Deep (teal blue)", Color) = (0.06, 0.45, 0.62, 1)
+        _GreenColor ("Green drift", Color) = (0.25, 0.80, 0.55, 1)
+        _GreenAmount ("Green Drift Amount", Range(0,1)) = 0.45
+        _ShallowAlpha ("Shallow Opacity", Range(0,1)) = 0.04
+        _DeepAlpha ("Deep Opacity", Range(0,1)) = 0.78
+        _DeepDepth ("Deep Depth", Float) = 2.3
+        _WaveHeight ("Wave Height", Float) = 0.07
+        _Refraction ("Use Refraction (needs Opaque Texture)", Range(0,1)) = 1
+        _RefractStrength ("Refraction Strength", Float) = 0.025
+        _Gloss ("Gloss", Float) = 260
+        _SpecBoost ("Specular Boost", Float) = 3
+        [HDR] _GlowColor ("Night Glow (bioluminescence)", Color) = (0.25, 1.6, 2.6, 1)
+        _Rock0 ("Rock 0 (x, z, radius)", Vector) = (0, 0, -1, 0)
+        _Rock1 ("Rock 1", Vector) = (0, 0, -1, 0)
+        _Rock2 ("Rock 2", Vector) = (0, 0, -1, 0)
+        _Rock3 ("Rock 3", Vector) = (0, 0, -1, 0)
+        _Rock4 ("Rock 4", Vector) = (0, 0, -1, 0)
+        _Rock5 ("Rock 5", Vector) = (0, 0, -1, 0)
+    }
+    SubShader
+    {
+        Tags { "RenderType"="Transparent" "Queue"="Transparent" "RenderPipeline"="UniversalPipeline" }
+        Pass
+        {
+            Name "CozyWater"
+            Tags { "LightMode"="UniversalForward" }
+            Blend SrcAlpha OneMinusSrcAlpha
+            ZWrite Off
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_fog
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
+
+            CBUFFER_START(UnityPerMaterial)
+                half4 _ShallowColor, _MidColor, _DeepColor, _GreenColor, _GlowColor;
+                float _GreenAmount, _ShallowAlpha, _DeepAlpha, _DeepDepth, _WaveHeight;
+                float _Refraction, _RefractStrength, _Gloss, _SpecBoost;
+                float4 _Rock0, _Rock1, _Rock2, _Rock3, _Rock4, _Rock5;
+            CBUFFER_END
+            float _CozyNight;
+
+            struct Attributes { float4 positionOS : POSITION; float2 uv : TEXCOORD0; };
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 positionWS : TEXCOORD0;
+                float4 screenPos  : TEXCOORD1;
+                float2 data       : TEXCOORD2;
+                float  fogFactor  : TEXCOORD3;
+                float3 normalWS   : TEXCOORD4;
+            };
+
+            Varyings vert (Attributes i)
+            {
+                float depth = i.uv.x;
+                float mask = i.uv.y * saturate(depth * 1.5);
+                float t = _TimeParameters.x;
+                float3 p = i.positionOS.xyz;
+                float a1 = p.x * 0.9 + t * 1.2, a2 = p.z * 1.3 + t * 0.9 + 1.3, a3 = (p.x - p.z) * 2.1 + t * 2.0;
+                float w = sin(a1) * 0.6 + sin(a2) * 0.4 + sin(a3) * 0.25;
+                float dwdx = cos(a1) * 0.54 + cos(a3) * 0.525;
+                float dwdz = cos(a2) * 0.52 - cos(a3) * 0.525;
+                float amp = _WaveHeight * mask;
+                p.y += w * amp;
+                VertexPositionInputs vp = GetVertexPositionInputs(p);
+                Varyings o;
+                o.positionCS = vp.positionCS;
+                o.positionWS = vp.positionWS;
+                o.screenPos = ComputeScreenPos(vp.positionCS);
+                o.data = float2(depth, w * mask);
+                o.fogFactor = ComputeFogFactor(vp.positionCS.z);
+                o.normalWS = normalize(float3(-dwdx * amp, 1.0, -dwdz * amp));
+                return o;
+            }
+
+            float WHash31(float3 p) { p = frac(p * 0.3183099 + 0.1); p *= 17.0; return frac(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+            float WNoise(float3 x)
+            {
+                float3 i = floor(x); float3 f = frac(x); f = f * f * (3.0 - 2.0 * f);
+                return lerp(lerp(lerp(WHash31(i), WHash31(i + float3(1,0,0)), f.x), lerp(WHash31(i + float3(0,1,0)), WHash31(i + float3(1,1,0)), f.x), f.y),
+                            lerp(lerp(WHash31(i + float3(0,0,1)), WHash31(i + float3(1,0,1)), f.x), lerp(WHash31(i + float3(0,1,1)), WHash31(i + float3(1,1,1)), f.x), f.y), f.z);
+            }
+
+            float2 WHash22(float2 p) { float3 a = frac(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973)); a += dot(a, a.yzx + 33.33); return frac((a.xx + a.yz) * a.zy); }
+            // soft round anti-aliased points: distance to a jittered cell centre, sized with fwidth, twinkling over time
+            float SoftPoints(float2 uv, float t, float density, float radius)
+            {
+                float2 cellId = floor(uv); float2 fu = frac(uv);
+                float best = 0.0;
+                [unroll] for (int y = -1; y <= 1; y++)
+                [unroll] for (int x = -1; x <= 1; x++)
+                {
+                    float2 o = float2(x, y);
+                    float2 h = WHash22(cellId + o);
+                    if (h.x > density) continue;
+                    float2 c = o + 0.15 + 0.7 * WHash22(cellId + o + 17.3);
+                    float dist = length(fu - c);
+                    float tw = 0.5 + 0.5 * sin(t * (2.0 + 3.0 * h.y) + h.y * 40.0);
+                    float r = radius * (0.6 + 0.4 * h.y);
+                    best = max(best, (1.0 - smoothstep(r * 0.25, r, dist)) * tw * tw);
+                }
+                return best;
+            }
+
+            void RockRing(float4 r, float2 xz, float t, float wob, inout float foam, inout float ripple, inout float2 rippleN)
+            {
+                if (r.z <= 0.0) return;
+                float2 dv = xz - r.xy;
+                float dist = length(dv);
+                float dd = dist - r.z;
+                foam = max(foam, 1.0 - smoothstep(0.05 + 0.04 * wob, 0.2 + 0.06 * wob, dd));
+                float ph = dd * 1.2 - t * 0.45;
+                float ringW = exp(-max(dd, 0.0) * 0.5) * step(0.0, dd);
+                float fw = max(fwidth(ph), 1e-4);
+                float brk = smoothstep(0.42, 0.72, WNoise(float3(xz * 2.1 + r.xy, t * 0.35))) * smoothstep(0.3, 0.6, WNoise(float3(xz * 5.3, t * 0.6 + 2.0)));
+                ringW *= exp(-max(dd, 0.0) * 0.9) * step(dd, 1.8);
+                float ring = (1.0 - smoothstep(0.05, 0.2 + fw * 1.5, abs(frac(ph + WNoise(float3(xz * 1.7, t * 0.2)) * 0.35) - 0.5))) * ringW * brk * 0.55;
+                ripple = max(ripple, ring);
+                rippleN += (dv / max(dist, 1e-3)) * cos(ph * 6.2831) * ringW * 0.18;
+            }
+
+            half4 frag (Varyings i) : SV_Target
+            {
+                float depth = max(i.data.x, 0.0);
+                float crest = saturate(i.data.y * 0.8);
+                float ds_pre = smoothstep(0.0, 1.0, saturate(max(i.data.x, 0.0) / _DeepDepth));
+                float3 posWS = i.positionWS;
+                float t = _TimeParameters.x;
+                float night = saturate(_CozyNight);
+
+                // smooth rippled-glass normal
+                float2 q = posWS.xz;
+                float r1 = cos(q.x * 3.1 + t * 1.7 + sin(q.y * 2.3 + t) * 0.8);
+                float r2 = cos(q.y * 3.7 - t * 1.3 + sin(q.x * 2.9 - t * 0.7) * 0.8);
+                float r3 = cos((q.x + q.y) * 6.3 + t * 2.4);
+                float wob = 0.5 * sin(posWS.x * 1.7 + t * 1.5) + 0.5 * sin(posWS.z * 1.4 - t * 1.2);
+                float rockFoam = 0.0, ripple = 0.0;
+                float2 rippleN = float2(0, 0);
+                RockRing(_Rock0, q, t, wob, rockFoam, ripple, rippleN);
+                RockRing(_Rock1, q, t, wob, rockFoam, ripple, rippleN);
+                RockRing(_Rock2, q, t, wob, rockFoam, ripple, rippleN);
+                RockRing(_Rock3, q, t, wob, rockFoam, ripple, rippleN);
+                RockRing(_Rock4, q, t, wob, rockFoam, ripple, rippleN);
+                RockRing(_Rock5, q, t, wob, rockFoam, ripple, rippleN);
+                float calm = lerp(0.45, 1.0, ds_pre);
+                float3 n = normalize(i.normalWS + float3((r1 * 0.09 + r3 * 0.03) * calm + rippleN.x, 0.0, (r2 * 0.09 + r3 * 0.03) * calm + rippleN.y));
+
+                Light mainLight = GetMainLight();
+                float3 ld = mainLight.direction;
+                float3 lightCol = mainLight.color;
+                float3 viewDir = normalize(_WorldSpaceCameraPos - posWS);
+                float3 halfDir = normalize(ld + viewDir);
+
+                // colour: clear aqua -> vivid turquoise -> teal/blue, with slow drift toward green
+                float d = saturate(depth / _DeepDepth);
+                float ds = smoothstep(0.0, 1.0, d);
+                float3 tint = d < 0.45 ? lerp(_ShallowColor.rgb, _MidColor.rgb, d / 0.45) : lerp(_MidColor.rgb, _DeepColor.rgb, (d - 0.45) / 0.55);
+                float gn = WNoise(float3(posWS.xz * 0.09, t * 0.05)) * 0.7 + WNoise(float3(posWS.xz * 0.23 + 3.1, t * 0.08)) * 0.3;
+                tint = lerp(tint, _GreenColor.rgb * lerp(1.0, 0.7, ds), smoothstep(0.45, 0.8, gn) * _GreenAmount * (0.3 + 0.7 * saturate(d * 2.0)));
+                tint = lerp(tint, tint * float3(0.12, 0.2, 0.42), night);
+                float ndl = saturate(dot(n, ld));
+                float3 body = tint * (0.82 + 0.25 * ndl);
+                float opacity = lerp(_ShallowAlpha, _DeepAlpha, ds);
+
+                // caustic shimmer on the surface in shallows
+                float2 cp = posWS.xz * 1.3;
+                float c1 = sin(cp.x * 2.0 + t * 1.4 + sin(cp.y * 1.6 + t * 0.9) * 1.5);
+                float c2 = sin(cp.y * 2.3 - t * 1.1 + sin(cp.x * 1.8 - t * 0.6) * 1.5);
+                float caus = pow(saturate(1.0 - abs(c1 + c2) * 0.7), 9.0) * (1.0 - ds) * (1.0 - night) * smoothstep(0.02, 0.35, depth) * 0.6;
+
+                // gloss, sparkle, fresnel
+                float nh = saturate(dot(n, halfDir));
+                float spec = min(pow(nh, _Gloss) * _SpecBoost + pow(nh, 40.0) * 0.06, 2.0);
+                // sparkles: rotated + jittered UVs (no grid), soft round points, fade with distance and grazing view
+                float2 spUv = float2(posWS.x * 0.866 - posWS.z * 0.5, posWS.x * 0.5 + posWS.z * 0.866) * 5.0 + float2(t * 0.15, -t * 0.1);
+                float pts = SoftPoints(spUv, t, 0.22, 0.32);
+                float camDist = length(_WorldSpaceCameraPos - posWS);
+                float spFade = saturate(1.0 - camDist / 70.0) * smoothstep(0.05, 0.35, dot(i.normalWS, viewDir));
+                float sparkle = pts * spFade * saturate(crest * 2.0 + 0.15) * pow(nh, 6.0) * 1.8;
+                float cell = SoftPoints(spUv * 0.7 + 9.1, t * 0.6, 0.12, 0.28) * spFade;
+                float fres = pow(1.0 - saturate(dot(n, viewDir)), 4.0);
+
+                // soft white foam: shore line + second broken line + rock rings
+                float fe = 0.12 + 0.05 * wob;
+                float shoreFoam = 1.0 - smoothstep(fe - 0.04, fe + 0.04, depth);
+                float line2 = (1.0 - smoothstep(0.0, 0.03, abs(depth - (0.38 + 0.07 * wob)))) * step(0.0, sin(posWS.x * 0.7 - posWS.z * 0.9 + t * 0.4) + 0.3);
+                float f = saturate(shoreFoam + line2 * 0.75 + rockFoam);
+                float edgeGlow = saturate(f + crest * 0.6 * saturate(1.0 - d * 0.8) + ripple * 0.35);
+
+                float3 hi = float3(1, 1, 1);
+                float3 foamCol = lerp(hi, _GlowColor.rgb, night);
+                float3 col;
+                float alpha;
+                if (_Refraction > 0.5)
+                {
+                    float2 suv = i.screenPos.xy / i.screenPos.w;
+                    float2 ruv = suv + (n.xz - i.normalWS.xz) * _RefractStrength * (0.4 + ds) * 3.0;
+                    float3 sceneCol = SampleSceneColor(ruv);
+                    float3 absorb = lerp(float3(1, 1, 1), lerp(_MidColor.rgb * 1.3, tint * 1.25, saturate(d * 1.5)), saturate(0.3 + d * 1.6) * smoothstep(0.0, 0.12, depth));
+                    float3 through = min(sceneCol, 1.1) * absorb;
+                    col = lerp(through, body, opacity);
+                    col += caus * 0.18 * lightCol * lerp(float3(1,1,1), _MidColor.rgb, 0.4);
+                    col = lerp(col, lerp(hi, tint, night), fres * 0.3);
+                    col += min(spec * lerp(0.06, 1.0, ds * ds) + sparkle * lerp(0.3, 1.0, ds), 0.55) * lightCol;
+                    col += ripple * 0.1 * lerp(hi, _GlowColor.rgb * 0.6, night);
+                    col = lerp(col, foamCol, f);
+                    col += _GlowColor.rgb * night * (edgeGlow * 0.6 + sparkle * 0.5 + cell * saturate(1.0 - d) * 0.6);
+                    alpha = 1.0;
+                }
+                else
+                {
+                    col = body; alpha = opacity;
+                    col = lerp(col, hi, caus * 0.6); alpha = saturate(alpha + caus * 0.25);
+                    col = lerp(col, hi, fres * 0.3); alpha = saturate(alpha + fres * 0.25);
+                    col += min(spec * lerp(0.06, 1.0, ds * ds) + sparkle * lerp(0.3, 1.0, ds), 0.55) * lightCol; alpha = saturate(alpha + saturate(spec + sparkle));
+                    col += ripple * 0.15; alpha = saturate(alpha + ripple * 0.15);
+                    col = lerp(col, foamCol, f); alpha = lerp(alpha, 1.0, f);
+                    col += _GlowColor.rgb * night * edgeGlow * 0.6;
+                }
+                col = MixFog(col, i.fogFactor);
+                return half4(col, alpha);
+            }
+            ENDHLSL
+        }
+    }
+    FallBack Off
+}

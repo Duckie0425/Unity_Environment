@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 861506b2c96e99a45b94f67578e03a0d, type: 3}
+  m_Name: Experiment - Pale Pastel
+  m_EditorClassIdentifier: Assembly-CSharp::SupraNova.CozyBeach.CozyLook
+  biome: 5
+  status: 0
+  rating: 0
+  favorite: 0
+  notes: 'Experiment: paler sand and minty water to see how far the look can stretch.'
+  reference: {fileID: 0}
+  lastRender: 
+  sandDry: {r: 0.93333334, g: 0.7607843, b: 0.627451, a: 1}
+  sandPale: {r: 0.9490196, g: 0.8, b: 0.68235296, a: 1}
+  sandDamp: {r: 0.84705883, g: 0.6745098, b: 0.53333336, a: 1}
+  sandWet: {r: 0.6745098, g: 0.53333336, b: 0.4, a: 1}
+  sandShallow: {r: 0.8392157, g: 0.68235296, b: 0.5176471, a: 1}
+  sandDeep: {r: 0.68235296, g: 0.54901963, b: 0.4, a: 1}
+  waterShallow: {r: 0.76862746, g: 0.9490196, b: 0.9098039, a: 1}
+  waterMid: {r: 0.42352942, g: 0.84705883, b: 0.8, a: 1}
+  waterDeep: {r: 0.16470589, g: 0.65882355, b: 0.6745098, a: 1}
+  waterGreen: {r: 0.36078432, g: 0.79607844, b: 0.6117647, a: 1}
+  greenAmount: 0.2
+  shallowAlpha: 0.06
+  deepAlpha: 0.42
+  deepDepth: 1.15
+  foliageTint: {r: 1, g: 1, b: 1, a: 1}
+  foliageSaturation: 1
+  sunTint: {r: 1, g: 1, b: 1, a: 1}
+  fogTint: {r: 1, g: 1, b: 1, a: 1}
+  exposure: -0.12
+  contrast: 12
+  saturation: -6
+  temperature: 1

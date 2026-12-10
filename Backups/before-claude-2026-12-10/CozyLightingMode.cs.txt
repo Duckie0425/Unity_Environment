@@ -1,0 +1,87 @@
+// SupraNova - Day / Dusk / Night lighting mode for the cozy beach diorama.
+// Select the "Lighting Mode" object and change Mode in the Inspector, or use SupraNova > Lighting > Day / Dusk / Night.
+using UnityEngine;
+
+namespace SupraNova.CozyBeach
+{
+    public enum CozyMode { Day, Dusk, Night }
+
+    [ExecuteAlways]
+    public class CozyLightingMode : MonoBehaviour
+    {
+        public CozyMode mode = CozyMode.Day;
+        public Light sun;
+        public Light horizonFill;
+        public Camera targetCamera;
+        public GameObject[] nightLights;
+
+        void OnEnable() { Apply(); }
+        void OnValidate() { Apply(); }
+
+        public void SetMode(CozyMode m) { mode = m; Apply(); }
+
+        static Color H(string hex) { Color c; ColorUtility.TryParseHtmlString("#" + hex, out c); return c; }
+
+        public void Apply()
+        {
+            switch (mode)
+            {
+                case CozyMode.Dusk:
+                    Set(new Vector3(13f, 236f, 0f), H("FF9445"), 1.8f, H("FFB070"), 0.55f, new Vector3(8f, 50f, 0f),
+                        H("7484B8"), H("E39468"), H("5E4652"), H("E8AA80"), 30f, 95f,
+                        H("C9A2F2"), 0.55f, H("B5683C"), 0.4f, H("FFB878"), 0.7f, 0.15f, true);
+                    break;
+                case CozyMode.Night:
+                    Set(new Vector3(48f, 200f, 0f), H("86A2FF"), 0.35f, H("2D3F8A"), 0.25f, new Vector3(10f, 20f, 0f),
+                        H("1C2856"), H("202C5C"), H("0E1230"), H("101A3C"), 45f, 130f,
+                        H("5B7CFF"), 0.45f, H("32285A"), 0.35f, H("3A80FF"), 0.5f, 1f, true);
+                    break;
+                default:
+                    Set(new Vector3(32f, 221.3f, 0f), H("FFE2B8"), 2.0f, H("FFD3A6"), 0.25f, new Vector3(12f, 40f, 0f),
+                        H("BCD3E8"), H("F2D3AE"), H("C49C74"), H("F1DAC4"), 42f, 110f,
+                        H("E7B5F2"), 0.5f, H("C8854C"), 0.35f, H("FFFFFF"), 0.9f, 0f, false);
+                    break;
+            }
+        }
+
+        void Set(Vector3 sunEuler, Color sunColor, float sunIntensity, Color fillColor, float fillIntensity, Vector3 fillEuler,
+                 Color ambSky, Color ambEq, Color ambGround, Color fogColor, float fogStart, float fogEnd,
+                 Color rimColor, float rimStrength, Color shadowWarm, float shadowWarmStrength, Color causticTint, float causticStrength,
+                 float night, bool lightsOn)
+        {
+            if (sun != null)
+            {
+                sun.transform.rotation = Quaternion.Euler(sunEuler);
+                sun.color = sunColor;
+                sun.intensity = sunIntensity;
+                RenderSettings.sun = sun;
+            }
+            if (horizonFill != null)
+            {
+                horizonFill.transform.rotation = Quaternion.Euler(fillEuler);
+                horizonFill.color = fillColor;
+                horizonFill.intensity = fillIntensity;
+            }
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = ambSky;
+            RenderSettings.ambientEquatorColor = ambEq;
+            RenderSettings.ambientGroundColor = ambGround;
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = fogColor;
+            RenderSettings.fogStartDistance = fogStart;
+            RenderSettings.fogEndDistance = fogEnd;
+            if (targetCamera != null) targetCamera.backgroundColor = fogColor;
+
+            Vector3 rimDir = new Vector3(-0.5f, 0.45f, 0.6f).normalized;
+            Shader.SetGlobalVector("_CozyRimColor", new Vector4(rimColor.r, rimColor.g, rimColor.b, rimStrength));
+            Shader.SetGlobalVector("_CozyRimDir", new Vector4(rimDir.x, rimDir.y, rimDir.z, 0f));
+            Shader.SetGlobalVector("_CozyShadowWarm", new Vector4(shadowWarm.r, shadowWarm.g, shadowWarm.b, shadowWarmStrength));
+            Shader.SetGlobalVector("_CozyCausticTint", new Vector4(causticTint.r * causticStrength, causticTint.g * causticStrength, causticTint.b * causticStrength, 1f));
+            Shader.SetGlobalFloat("_CozyNight", night);
+
+            if (nightLights != null)
+                foreach (var go in nightLights) if (go != null) go.SetActive(lightsOn);
+        }
+    }
+}
