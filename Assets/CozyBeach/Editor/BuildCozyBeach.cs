@@ -19,7 +19,7 @@ namespace SupraNova.CozyBeach.EditorTools
     [InitializeOnLoad]
     public static partial class BuildCozyBeach
     {
-        const string Version = "version=6.28-grass2";
+        const string Version = "version=6.29-grass3";
         const string Root = "Assets/CozyBeach";
         const string BeachScenePath = Root + "/CozyBeach.unity";
         const string IslandScenePath = Root + "/CozyIsland.unity";
@@ -28,7 +28,7 @@ namespace SupraNova.CozyBeach.EditorTools
         const string MatDir = Root + "/Materials";
         const string MeshDir = Root + "/Meshes";
         const string ShaderDir = Root + "/Shaders";
-        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.28-grass2";
+        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.29-grass3";
 
         static float TX0 = -21f, TX1 = 21f, TZ0 = -12f, TZ1 = 12f;
         static int NX = 126, NZ = 72;

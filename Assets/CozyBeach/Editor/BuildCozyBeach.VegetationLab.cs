@@ -33,20 +33,20 @@ namespace SupraNova.CozyBeach.EditorTools
         {
             var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
             var r = new System.Random(seed);
-            Color c0 = Hex("5A5420"), c1 = Hex("8A7E34"), c2 = Hex("B8AA66");
-            int n = 120 + r.Next(30);
+            Color c0 = Hex("4E4A1C"), c1 = Hex("8A7E34"), c2 = Hex("A89B55");
+            int n = 140 + r.Next(30);
             for (int i = 0; i < n; i++)
             {
                 float a = (float)r.NextDouble() * Mathf.PI * 2f, rr = (float)r.NextDouble() * 0.09f;
                 Vector3 outward = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                float lean = Mathf.Lerp(12f, 62f, Mathf.Pow((float)r.NextDouble(), 1.2f)) * Mathf.Deg2Rad;   // fountain: mostly upright, outer blades arching
+                float lean = Mathf.Lerp(4f, 34f, Mathf.Pow((float)r.NextDouble(), 1.3f)) * Mathf.Deg2Rad;   // vase: upright bunch, tips curve outward
                 Vector3 dir = (outward * Mathf.Sin(lean) + Vector3.up * Mathf.Cos(lean)).normalized;
                 Vector3 side = Vector3.Cross(Vector3.up, outward).normalized;
-                float len = Mathf.Lerp(0.3f, 0.58f, (float)r.NextDouble());
-                Color tip = Color.Lerp(c1, c2, 0.45f + 0.55f * (float)r.NextDouble());
-                AddBlade(v, t, col, outward * rr, dir, side, len, 0.034f, Mathf.Lerp(0.45f, 0.85f, (float)r.NextDouble()), 4, c0, tip);
+                float len = Mathf.Lerp(0.36f, 0.62f, (float)r.NextDouble());
+                Color tip = Color.Lerp(c1, c2, (float)r.NextDouble());
+                AddBlade(v, t, col, outward * rr, dir, side, len, 0.03f, Mathf.Lerp(0.2f, 0.45f, (float)r.NextDouble()), 5, c0, tip);
             }
-            return FoliageMesh(v, t, col, new Vector3(0f, -0.05f, 0f), new Vector3(1f, 0.6f, 1f), 0.45f, "BlueGrama" + seed);
+            return FoliageMesh(v, t, col, new Vector3(0f, 0.1f, 0f), new Vector3(1f, 0.5f, 1f), 0.5f, "BlueGrama" + seed);
         }
 
         static Mesh MeshGreenCarpet(int seed)
@@ -60,14 +60,14 @@ namespace SupraNova.CozyBeach.EditorTools
                 float a = (float)r.NextDouble() * Mathf.PI * 2f, rr = Mathf.Sqrt((float)r.NextDouble()) * 0.26f;
                 Vector3 outward = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
                 float centre = 1f - rr / 0.26f;                                   // longer, more upright blades in the middle: a soft mound
-                float lean = Mathf.Lerp(65f, 25f, centre) * Mathf.Deg2Rad + ((float)r.NextDouble() - 0.5f) * 0.9f;   // messy, fluffy
+                float lean = Mathf.Lerp(55f, 8f, centre) * Mathf.Deg2Rad + ((float)r.NextDouble() - 0.5f) * 0.6f;   // dome: upright middle, outer blades lean out
                 Vector3 dir = (outward * Mathf.Sin(lean) + Vector3.up * Mathf.Cos(lean)).normalized;
                 Vector3 side = Vector3.Cross(Vector3.up, outward).normalized;
-                float len = Mathf.Lerp(0.1f, 0.2f, centre) * Mathf.Lerp(0.75f, 1.25f, (float)r.NextDouble());
+                float len = Mathf.Lerp(0.16f, 0.34f, centre) * Mathf.Lerp(0.8f, 1.2f, (float)r.NextDouble());
                 Color tip = Color.Lerp(c1, c2, (float)r.NextDouble());
-                AddBlade(v, t, col, outward * rr, dir, side, len, 0.045f, 0.5f, 3, c0, tip);
+                AddBlade(v, t, col, outward * rr, dir, side, len, 0.05f, 0.3f, 3, c0, tip);
             }
-            return FoliageMesh(v, t, col, new Vector3(0f, -0.08f, 0f), new Vector3(1f, 0.7f, 1f), 0.55f, "GreenCarpet" + seed);
+            return FoliageMesh(v, t, col, new Vector3(0f, 0.02f, 0f), new Vector3(1f, 0.9f, 1f), 0.65f, "GreenCarpet" + seed);
         }
 
         static Mesh MeshSpikyBunch(int seed)
@@ -75,17 +75,17 @@ namespace SupraNova.CozyBeach.EditorTools
             var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
             var r = new System.Random(seed);
             Color c0 = Hex("3E5218"), c1 = Hex("707833"), straw = Hex("B29D64");
-            int n = 22 + r.Next(10);
+            int n = 30 + r.Next(10);
             for (int i = 0; i < n; i++)
             {
                 float a = (float)r.NextDouble() * Mathf.PI * 2f, rr = (float)r.NextDouble() * 0.06f;
                 Vector3 outward = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                float lean = Mathf.Lerp(8f, 48f, (float)r.NextDouble()) * Mathf.Deg2Rad;   // stiff fan
+                float lean = Mathf.Lerp(8f, 52f, (float)r.NextDouble()) * Mathf.Deg2Rad;   // fan, blades arch outward
                 Vector3 dir = (outward * Mathf.Sin(lean) + Vector3.up * Mathf.Cos(lean)).normalized;
                 Vector3 side = Vector3.Cross(Vector3.up, outward).normalized;
                 float len = Mathf.Lerp(0.42f, 0.85f, (float)r.NextDouble());
                 Color tip = r.NextDouble() < 0.3 ? Color.Lerp(c1, straw, 0.7f) : Color.Lerp(c1, Hex("8E9C3C"), (float)r.NextDouble());
-                AddBlade(v, t, col, outward * rr, dir, side, len, 0.065f, 0.12f, 4, c0, tip);
+                AddBlade(v, t, col, outward * rr, dir, side, len, 0.045f, 0.3f, 5, c0, tip);
             }
             return FoliageMesh(v, t, col, new Vector3(0f, -0.1f, 0f), new Vector3(1f, 0.45f, 1f), 0.4f, "SpikyBunch" + seed);
         }
@@ -243,6 +243,8 @@ namespace SupraNova.CozyBeach.EditorTools
             // previews: all three from above (like the clips), then a close look at each
             camGo.transform.position = new Vector3(0f, 14f, -12f); camGo.transform.LookAt(new Vector3(0f, 0f, 1.2f));
             RenderPreview("vegetation_lab_wide.png");
+            camGo.transform.position = new Vector3(0f, 8.5f, -8.2f); camGo.transform.LookAt(new Vector3(0f, 0f, 1.6f));   // same framing as the user's Sandcastle close-up
+            RenderPreview("vegetation_lab_compare.png");
             for (int g = 0; g < 3; g++)
             {
                 float cx = -8.5f + g * 8.5f;
