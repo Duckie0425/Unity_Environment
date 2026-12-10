@@ -243,6 +243,7 @@ namespace SupraNova.CozyBeach.EditorTools
                     wm.SetColor("_ShallowColor", new Color(0.55f, 0.80f, 0.74f)); wm.SetColor("_MidColor", new Color(0.05f, 0.42f, 0.58f));
                     wm.SetColor("_DeepColor", new Color(0.04f, 0.24f, 0.45f));
                     wm.SetVector("_Absorb", new Vector4(2.6f, 0.95f, 0.5f, 0f)); wm.SetFloat("_ScatterDepth", 0.9f); wm.SetFloat("_DeepDepth", 1.5f);
+                    wm.SetFloat("_FoamWidth", 0.05f); wm.SetFloat("_FoamAmount", 1.1f);   // depth-based shore foam is a thin line on the gentle slope
                     wm.SetColor("_SideTop", new Color(0.12f, 0.50f, 0.60f)); wm.SetColor("_SideBottom", new Color(0.03f, 0.16f, 0.34f));
                     EditorUtility.SetDirty(wm);
                     ap.waterMaterials = new[] { waterMat };   // Looks keep driving the fallback material only
@@ -253,12 +254,12 @@ namespace SupraNova.CozyBeach.EditorTools
                 if (sim != null && camGo != null)
                 {
                     sim.Prewarm(14f);
-                    camGo.transform.position = new Vector3(-3f, 17f, -40f); camGo.transform.LookAt(new Vector3(1.5f, -1.2f, 0f));
+                    camGo.transform.position = new Vector3(-2f, 21f, -50f); camGo.transform.LookAt(new Vector3(1f, -1.5f, 0f));
                     RenderPreview("water_lab_wide.png");
                     sim.Prewarm(1.6f);
                     camGo.transform.position = new Vector3(0.5f, 9f, -14f); camGo.transform.LookAt(new Vector3(5f, -0.2f, -1.5f));
                     RenderPreview("water_lab_shore.png");
-                    camGo.transform.position = new Vector3(-3f, 17f, -40f); camGo.transform.LookAt(new Vector3(1.5f, -1.2f, 0f));
+                    camGo.transform.position = new Vector3(-2f, 21f, -50f); camGo.transform.LookAt(new Vector3(1f, -1.5f, 0f));
                     sim.Init();
                 }
                 EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), WaterLabPath);
