@@ -144,6 +144,9 @@ Shader "SupraNova/CozyFluidSand"
                     c = lerp(c, sub, under);
                     // grain variation + soft dark pebbles
                     c *= 1.0 + (Fbm(pw * 1.6) - 0.5) * 0.14;
+                    // wrack line: pebbles and bits washed up where the highest waves stop (a band on the sand height)
+                    float wh = fl.x + (Noise3(float3(pw.xz * 0.6, 9.0)) - 0.5) * 0.06;
+                    float wrack = smoothstep(0.17, 0.2, wh) * (1.0 - smoothstep(0.24, 0.29, wh)) * (0.5 + 0.5 * Noise3(float3(pw.xz * 1.3, 5.0)));
                     float2 suv = float2(pw.x * 0.8 + pw.z * 0.6, -pw.x * 0.6 + pw.z * 0.8) * _SpeckleScale;
                     float2 sId = floor(suv), sf = frac(suv);
                     float dots = 0.0;
@@ -151,13 +154,13 @@ Shader "SupraNova/CozyFluidSand"
                     [unroll] for (int sx = -1; sx <= 1; sx++)
                     {
                         float2 so = float2(sx, sy);
-                        if (Hash21(sId + so) > 0.16) continue;
+                        if (Hash21(sId + so) > 0.16 + wrack * 0.5) continue;
                         float2 cc = so + 0.2 + 0.6 * float2(Hash21(sId + so + 7.1), Hash21(sId + so + 3.7));
-                        float r = 0.1 + 0.14 * Hash21(sId + so + 1.3);
+                        float r = 0.1 + 0.14 * Hash21(sId + so + 1.3) + wrack * 0.08;
                         float aa = max(fwidth(suv.x), 1e-4) * 1.2;
                         dots = max(dots, 1.0 - smoothstep(r - aa, r + aa, length(sf - cc)));
                     }
-                    float sMod = smoothstep(0.35, 0.75, Fbm(pw * 0.35 + 3.0));      // pebbles gather in patches
+                    float sMod = max(smoothstep(0.35, 0.75, Fbm(pw * 0.35 + 3.0)), wrack * 1.4);      // pebbles gather in patches and on the wrack line
                     c = lerp(c, c * float3(0.42, 0.36, 0.32), _Speckle * dots * sMod * saturate(1.0 - fwidth(suv.x) * 1.5));
                     // faint ripple marks on wet and submerged sand
                     float2 rq = pw.xz;
@@ -188,7 +191,7 @@ Shader "SupraNova/CozyFluidSand"
                 if (i.side < 0.5 && depth > 0.003)
                 {
                     float c = Caustic(pw.xz, _TimeParameters.x) * smoothstep(0.003, 0.08, depth) * (1.0 - saturate(depth / 2.2));
-                    col += _CozyCausticTint.rgb * c * _Caustics * atten * 0.16;
+                    col += lerp(_CozyCausticTint.rgb, float3(1, 1, 1), 0.5) * c * _Caustics * atten * 0.55 * (1.0 - smoothstep(0.6, 2.4, depth));
                 }
                 col = MixFog(col, i.fogFactor);
                 return half4(col, 1);

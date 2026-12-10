@@ -35,9 +35,9 @@ namespace SupraNova.CozyBeach
         public float thinFriction = 0.006f;
         [Range(0f, 0.5f)] public float smoothing = 0.25f;
         [Range(-0.4f, 0.4f)] public float tide = 0f;
-        [Range(0f, 0.8f)] public float waveHeight = 0.45f;
+        [Range(0f, 0.8f)] public float waveHeight = 0.5f;
         [Range(2f, 12f)] public float wavePeriod = 5f;
-        [Range(0.1f, 0.6f)] public float waveSkew = 0.3f;
+        [Range(0.05f, 0.6f)] public float waveSkew = 0.14f;
         public float spongeCells = 14f;
         [Range(0f, 3f)] public float simSpeed = 1f;
 
@@ -50,9 +50,9 @@ namespace SupraNova.CozyBeach
         public float dryTime = 9f;
 
         [Header("Foam")]
-        [Range(0f, 4f)] public float foamGen = 0.5f;
-        [Range(0f, 4f)] public float foamFront = 0.6f;
-        [Range(0.2f, 8f)] public float foamLife = 1.8f;
+        [Range(0f, 4f)] public float foamGen = 0.25f;
+        [Range(0f, 30f)] public float foamFront = 12f;
+        [Range(0.2f, 8f)] public float foamLife = 0.9f;
 
         [Header("Tools")]
         public Tool tool = Tool.Dig;
@@ -377,7 +377,7 @@ namespace SupraNova.CozyBeach
             Slider("Sim speed", ref simSpeed, 0f, 3f);
             Slider("Wet sand stiffness", ref wetTalus, 0.5f, 8f);
             Slider("Erosion", ref erosion, 0f, 0.3f);
-            Slider("Foam amount", ref foamGen, 0f, 4f);
+            Slider("Wave-front foam", ref foamFront, 0f, 30f);
             Slider("Foam life (s)", ref foamLife, 0.2f, 8f);
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Big wave (B)")) BigWave();

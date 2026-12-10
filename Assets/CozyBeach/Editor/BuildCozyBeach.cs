@@ -19,7 +19,7 @@ namespace SupraNova.CozyBeach.EditorTools
     [InitializeOnLoad]
     public static partial class BuildCozyBeach
     {
-        const string Version = "version=6.8-sway";
+        const string Version = "version=6.9-front";
         const string Root = "Assets/CozyBeach";
         const string BeachScenePath = Root + "/CozyBeach.unity";
         const string IslandScenePath = Root + "/CozyIsland.unity";
@@ -28,7 +28,7 @@ namespace SupraNova.CozyBeach.EditorTools
         const string MatDir = Root + "/Materials";
         const string MeshDir = Root + "/Meshes";
         const string ShaderDir = Root + "/Shaders";
-        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.8-sway";
+        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.9-front";
 
         static float TX0 = -21f, TX1 = 21f, TZ0 = -12f, TZ1 = 12f;
         static int NX = 126, NZ = 72;
@@ -1267,6 +1267,16 @@ namespace SupraNova.CozyBeach.EditorTools
                 l.sandDry = SeedHex("F2E2CE"); l.sandPale = SeedHex("F6EADA"); l.sandDamp = SeedHex("D8C6AE"); l.sandWet = SeedHex("A89680"); l.sandShallow = SeedHex("E2D4C0"); l.sandDeep = SeedHex("B8A890");
                 l.waterShallow = SeedHex("B2F0EA"); l.waterMid = SeedHex("3CC8CC"); l.waterDeep = SeedHex("1488A4"); l.greenAmount = 0f; l.deepAlpha = 0.32f; l.deepDepth = 1.6f;
             });
+            // Sandcastle Demo [sd2]: re-measured from SandCastle1.mp4 (dry sand H37 S35 V91, clear turquoise water)
+            var sd = AssetDatabase.LoadAssetAtPath<CozyLook>(CozyLookLab.LookDir + "/Sandcastle Demo.asset");
+            if (sd != null && !sd.notes.Contains("[sd2]"))
+            {
+                sd.sandDry = SeedHex("F4D8A8"); sd.sandPale = SeedHex("F7DFB4"); sd.sandDamp = SeedHex("E2C59A"); sd.sandWet = SeedHex("D2B48A"); sd.sandShallow = SeedHex("E8CDA0"); sd.sandDeep = SeedHex("C2A880");
+                sd.waterShallow = SeedHex("BDEBDC"); sd.waterMid = SeedHex("6CCBBE"); sd.waterDeep = SeedHex("3AA3AE");
+                sd.shallowAlpha = 0.03f; sd.deepAlpha = 0.6f; sd.deepDepth = 1.9f;
+                sd.notes += " [sd2] Re-measured from SandCastle1.mp4: brighter yellow-beige sand, subtle wet sand, clear turquoise water.";
+                EditorUtility.SetDirty(sd);
+            }
             // one-time retune of the starter look toward Reference/starter_beach.png (keeps any later edits)
             var st = AssetDatabase.LoadAssetAtPath<CozyLook>(CozyLookLab.LookDir + "/Starter Beach - Warm.asset");
             if (st != null && !st.notes.Contains("[v3]"))

@@ -74,7 +74,8 @@ namespace SupraNova.CozyBeach.EditorTools
             foreach (var r in rocks)
             {
                 float gy = SandHeight(r.x, r.y);
-                Boulder(propsRoot, new Vector3(r.x, gy - r.z * 0.12f, r.y), r.z, SandstoneHex(), gy > -0.3f);
+                string[] dark = { "4A403A", "544840", "3F3733", "5C5047" };
+                Boulder(propsRoot, new Vector3(r.x, gy - r.z * 0.12f, r.y), r.z, dark[rng.Next(dark.Length)], gy > -0.3f);
                 float rr = r.z * 0.42f, top = r.z * 0.32f;
                 int ci = Mathf.RoundToInt((r.x - TX0) / cell), cj = Mathf.RoundToInt((r.y - TZ0) / cell), span = Mathf.CeilToInt(rr / cell) + 1;
                 for (int j = Mathf.Max(0, cj - span); j <= Mathf.Min(FluidNY - 1, cj + span); j++)

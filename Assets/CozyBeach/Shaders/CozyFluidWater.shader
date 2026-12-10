@@ -135,15 +135,15 @@ Shader "SupraNova/CozyFluidWater"
                 float2 suv = GetNormalizedScreenSpaceUV(i.positionCS);
                 float2 ruv = suv + n.xz * _RefractStrength * saturate(depth * 3.0);
                 float3 under = SampleSceneColor(ruv);
-                float3 trans = under * lerp(float3(1, 1, 1), wc * 1.25, saturate(depth * 1.6));
+                float3 trans = under * lerp(float3(1, 1, 1), wc * 1.15, saturate(depth * 1.2));
                 float ndl = saturate(dot(n, l.direction));
-                float3 body = wc * (SampleSH(float3(0, 1, 0)) * 0.75 + l.color * (0.25 + 0.4 * ndl) * sh);
+                float3 body = wc * (0.78 + 0.3 * ndl * sh) * lerp(float3(1, 1, 1), l.color, 0.35);
                 float3 col = lerp(trans, body, a);
 
                 // sky reflection + sun glint
                 float ndv = saturate(dot(n, v));
-                float fres = 0.03 + 0.5 * pow(1.0 - ndv, 5.0);
-                float3 sky = lerp(unity_FogColor.rgb, SampleSH(reflect(-v, n)), 0.5) * 1.1;
+                float fres = 0.02 + 0.25 * pow(1.0 - ndv, 5.0);
+                float3 sky = lerp(unity_FogColor.rgb, float3(1, 1, 1), 0.4);
                 col = lerp(col, sky, fres);
                 float3 h = normalize(l.direction + v);
                 col += l.color * pow(saturate(dot(n, h)), _Gloss) * _SpecBoost * l.shadowAttenuation;
@@ -153,11 +153,12 @@ Shader "SupraNova/CozyFluidWater"
                 float2 fdir = vel.xy / max(vel.w, 0.2);
                 fq += fdir * dot(fq, fdir) * -0.2;
                 float fn = Fbm(float3(fq, t * 0.35));
-                float fm = saturate(foam * _FoamAmount);
-                float bubbles = saturate((fm - (1.0 - fn) * 1.1) * 4.0);
-                bubbles = max(bubbles, smoothstep(1.1, 1.5, foam * _FoamAmount) * 0.7);
+                float fv = foam * _FoamAmount;
+                float core = smoothstep(0.12, 0.28, fv + (fn - 0.5) * 0.14);            // crisp white band at the wave front
+                float lace = smoothstep(0.58, 0.78, fn) * smoothstep(0.03, 0.1, fv) * (1.0 - core);   // bubbly swirls it leaves behind
+                float bubbles = saturate(core + lace * 0.8);
                 float3 foamCol = float3(0.97, 0.98, 0.96) * (SampleSH(float3(0, 1, 0)) * 0.6 + l.color * 0.7 * sh);
-                col = lerp(col, foamCol, bubbles * 0.92);
+                col = lerp(col, foamCol, bubbles * 0.96);
                 col += _GlowColor.rgb * bubbles * _CozyNight * 0.6;
 
                 // thin water at the edge fades out softly; foam can stay visible on very thin water

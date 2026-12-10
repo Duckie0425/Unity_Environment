@@ -246,12 +246,12 @@ void KFoam(uint3 id : SV_DispatchThreadID)
     float foam = _FoamIn.SampleLevel(sampler_linear_clamp, uv, 0);
     float thin = saturate(1.0 - w / 0.45);
     // churn: thin, fast water (breaking, run-up) and an arriving wave front
-    float gen = _FoamGen * max(0.0, v.w - 0.9) * thin + _FoamFront * max(0.0, v.z - 0.15) * saturate(1.0 - w / 0.2);
+    float gen = _FoamGen * max(0.0, v.w - 1.4) * thin + _FoamFront * max(0.0, v.z - 0.25) * saturate(1.0 - w / 0.35);
     float edge = (float)(_NX - 1 - c.x);
     gen *= saturate((edge - _SpongeCells - 2.0) / 6.0);   // the wave maker itself makes no foam
     gen *= 0.6 + 0.8 * Hash(float2(c) + floor(_Time * 7.0));
     foam += gen * _Dt;
-    float life = w > 0.004 ? _FoamLife : _FoamLife * 0.35;   // foam left on the sand pops faster
+    float life = w > 0.004 ? _FoamLife : 0.4;   // foam left on the sand pops faster
     foam *= exp(-_Dt / max(life, 0.05));
     if (edge < _SpongeCells) foam *= 0.9;
     _FoamOut[c] = clamp(foam, 0.0, 1.6);
