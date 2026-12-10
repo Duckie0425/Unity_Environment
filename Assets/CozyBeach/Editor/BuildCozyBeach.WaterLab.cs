@@ -238,18 +238,9 @@ namespace SupraNova.CozyBeach.EditorTools
             {
                 ApplySeamlessWater(false);
                 var wm = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/V8_SeamlessWater.mat");
-                if (wm != null)
-                {
-                    wm.SetColor("_ShallowColor", new Color(0.55f, 0.80f, 0.74f)); wm.SetColor("_MidColor", new Color(0.05f, 0.42f, 0.58f));
-                    wm.SetColor("_DeepColor", new Color(0.04f, 0.24f, 0.45f));
-                    wm.SetVector("_Absorb", new Vector4(2.6f, 0.95f, 0.5f, 0f)); wm.SetFloat("_ScatterDepth", 0.9f); wm.SetFloat("_DeepDepth", 1.5f);
-                    wm.SetFloat("_FoamWidth", 0.05f); wm.SetFloat("_FoamAmount", 1.1f);   // depth-based shore foam is a thin line on the gentle slope
-                    wm.SetColor("_SideTop", new Color(0.12f, 0.50f, 0.60f)); wm.SetColor("_SideBottom", new Color(0.03f, 0.16f, 0.34f));
-                    EditorUtility.SetDirty(wm);
-                    ap.waterMaterials = new[] { waterMat };   // Looks keep driving the fallback material only
-                }
+                if (wm != null) { CalibrateSeamless(wm); ap.waterMaterials = new[] { waterMat }; }
                 sim = Object.FindFirstObjectByType<CozyFluidSim>();
-                if (sim != null) { sim.waveHeight = 0.3f; EditorUtility.SetDirty(sim); }
+                if (sim != null) { sim.waveHeight = 0.4f; sim.waveSkew = 0.1f; sim.gravity = 25f; EditorUtility.SetDirty(sim); }
                 camGo = GameObject.Find("Main Camera");
                 if (sim != null && camGo != null)
                 {
@@ -267,6 +258,74 @@ namespace SupraNova.CozyBeach.EditorTools
                 notes.Add("Seamless water applied + calibrated.");
             }
             catch (System.Exception e) { notes.Add("SEAMLESS PASS EXCEPTION: " + e); }
+        }
+
+        // the calibrated Sandcastle water (Grok's SeamlessWater shader, colours matched to the screenshot)
+        static void CalibrateSeamless(Material wm)
+        {
+            wm.SetColor("_ShallowColor", new Color(0.55f, 0.80f, 0.74f)); wm.SetColor("_MidColor", new Color(0.05f, 0.42f, 0.58f));
+            wm.SetColor("_DeepColor", new Color(0.04f, 0.24f, 0.45f));
+            wm.SetVector("_Absorb", new Vector4(1.8f, 0.55f, 0.36f, 0f)); wm.SetFloat("_ScatterDepth", 2.2f); wm.SetFloat("_DeepDepth", 1.7f);   // clear 'liquid glass'
+            wm.SetFloat("_Refract", 0.06f); wm.SetFloat("_FresnelAmt", 0.5f); wm.SetFloat("_Caustics", 0.3f);
+            wm.SetFloat("_FoamWidth", 0.05f); wm.SetFloat("_FoamAmount", 1.1f);   // depth-based shore foam is a thin line on the gentle slope
+            wm.SetColor("_SideTop", new Color(0.12f, 0.50f, 0.60f)); wm.SetColor("_SideBottom", new Color(0.03f, 0.16f, 0.34f));
+            wm.SetFloat("_NormalStrength", 0.3f); wm.SetFloat("_SimNormal", 0.35f); wm.SetFloat("_Gloss", 1400f); wm.SetFloat("_Spec", 0.5f); wm.SetFloat("_SpecClamp", 0.6f);
+            EditorUtility.SetDirty(wm);
+        }
+
+        /// <summary>Adds the simulated sand + water (same setup as the Water Lab) to the open scene. Rock domes: x, z, radius.</summary>
+        static CozyFluidSim AddFluidToScene(Camera cam, string tag, IList<Vector4> rockDomes)
+        {
+            var compute = AssetDatabase.LoadAssetAtPath<ComputeShader>(Root + "/Shaders/CozyFluid.compute");
+            var sandShader = Shader.Find("SupraNova/CozyFluidSand");
+            var waterShader = Shader.Find("SupraNova/SeamlessWater");
+            if (waterShader == null || ShaderUtil.ShaderHasError(waterShader)) waterShader = Shader.Find("SupraNova/CozyFluidWater");
+            if (compute == null || sandShader == null || waterShader == null) { notes.Add("FLUID (" + tag + "): missing compute / shaders"); return null; }
+            float cell = (TX1 - TX0) / FluidNX;
+            var height = new float[FluidNX * FluidNY]; var hard = new float[FluidNX * FluidNY];
+            for (int j = 0; j < FluidNY; j++)
+                for (int i = 0; i < FluidNX; i++)
+                    height[j * FluidNX + i] = SandHeight(TX0 + (i + 0.5f) * cell, TZ0 + (j + 0.5f) * cell);
+            if (rockDomes != null)
+                foreach (var r in rockDomes)
+                {
+                    float rr = Mathf.Max(r.z, 0.3f);
+                    int ci = Mathf.RoundToInt((r.x - TX0) / cell), cj = Mathf.RoundToInt((r.y - TZ0) / cell), span = Mathf.CeilToInt(rr / cell) + 1;
+                    for (int j = Mathf.Max(0, cj - span); j <= Mathf.Min(FluidNY - 1, cj + span); j++)
+                        for (int i = Mathf.Max(0, ci - span); i <= Mathf.Min(FluidNX - 1, ci + span); i++)
+                        {
+                            float x = TX0 + (i + 0.5f) * cell, z = TZ0 + (j + 0.5f) * cell;
+                            float d = Mathf.Sqrt((x - r.x) * (x - r.x) + (z - r.y) * (z - r.y)) / rr;
+                            if (d > 0.9f) continue;
+                            int k = j * FluidNX + i;
+                            height[k] = Mathf.Max(height[k], 0.15f * (1f - d * d));
+                            if (d < 0.75f) hard[k] = 1f;
+                        }
+                }
+            var hTex = SaveFloatTex(height, tag + "Height"); var hdTex = SaveFloatTex(hard, tag + "Hard");
+            var sandMat = GetOrCreateMat("V7_FluidSand", sandShader);
+            sandMat.SetColor("_SideColor", Hex("AD8684")); sandMat.SetFloat("_Brightness", 1f);
+            sandMat.SetFloat("_Wrap", 0.4f); sandMat.SetFloat("_Speckle", 0.55f); sandMat.SetFloat("_SpeckleScale", 9f);
+            sandMat.SetFloat("_Ripple", 0.4f); sandMat.SetFloat("_WetGloss", 0.45f);
+            sandMat.SetFloat("_Caustics", waterShader.name == "SupraNova/SeamlessWater" ? 0f : 0.45f);   // SeamlessWater draws its own caustics
+            EditorUtility.SetDirty(sandMat);
+            var waterMat = GetOrCreateMat(waterShader.name == "SupraNova/SeamlessWater" ? "V8_SeamlessWater" : "V7_FluidWater", waterShader);
+            if (waterShader.name == "SupraNova/SeamlessWater") { waterMat.SetTexture("_NormalTex", SeamlessNormalTex()); CalibrateSeamless(waterMat); }
+            var fluidGo = new GameObject("Fluid " + tag);
+            var sandGo = new GameObject("Fluid Sand", typeof(MeshFilter), typeof(MeshRenderer));
+            sandGo.transform.SetParent(fluidGo.transform, false);
+            var sr = sandGo.GetComponent<MeshRenderer>(); sr.sharedMaterial = sandMat; sr.shadowCastingMode = ShadowCastingMode.On; sr.receiveShadows = true;
+            var waterGo = new GameObject("Fluid Water", typeof(MeshFilter), typeof(MeshRenderer));
+            waterGo.transform.SetParent(fluidGo.transform, false);
+            var wr = waterGo.GetComponent<MeshRenderer>(); wr.sharedMaterial = waterMat; wr.shadowCastingMode = ShadowCastingMode.Off; wr.receiveShadows = true;
+            var sim = fluidGo.AddComponent<CozyFluidSim>();
+            sim.compute = compute; sim.initHeight = hTex; sim.hardMask = hdTex;
+            sim.rect = new Vector4(TX0, TZ0, TX1 - TX0, TZ1 - TZ0); sim.baseY = BaseY;
+            sim.sandFilter = sandGo.GetComponent<MeshFilter>(); sim.waterFilter = waterGo.GetComponent<MeshFilter>();
+            sim.cam = cam; sim.waveHeight = 0.4f; sim.waveSkew = 0.1f; sim.gravity = 25f;
+            sim.Init();
+            notes.Add("Fluid " + tag + " ready: " + sim.Ready + " (water shader " + waterShader.name + ")");
+            return sim;
         }
 
         // low-poly faceted rock (flat-shaded triangles), like the sharp dark rocks in Sandcastle

@@ -19,7 +19,7 @@ namespace SupraNova.CozyBeach.EditorTools
     [InitializeOnLoad]
     public static partial class BuildCozyBeach
     {
-        const string Version = "version=6.20-foamline";
+        const string Version = "version=6.22-swash";
         const string Root = "Assets/CozyBeach";
         const string BeachScenePath = Root + "/CozyBeach.unity";
         const string IslandScenePath = Root + "/CozyIsland.unity";
@@ -28,7 +28,7 @@ namespace SupraNova.CozyBeach.EditorTools
         const string MatDir = Root + "/Materials";
         const string MeshDir = Root + "/Meshes";
         const string ShaderDir = Root + "/Shaders";
-        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.20-foamline";
+        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.22-swash";
 
         static float TX0 = -21f, TX1 = 21f, TZ0 = -12f, TZ1 = 12f;
         static int NX = 126, NZ = 72;
@@ -176,9 +176,12 @@ namespace SupraNova.CozyBeach.EditorTools
             islandScene = island;
             if (island) { TX0 = -15f; TX1 = 15f; TZ0 = -11f; TZ1 = 11f; NX = 165; NZ = 121; }
             else { TX0 = -21f; TX1 = 21f; TZ0 = -12f; TZ1 = 12f; NX = 126; NZ = 72; }
+            flatProfile = !island;   // the beach copies Sandcastle's flat tile (same as the Water Lab)
             try
             {
                 BuildScene();
+                var fsim = Object.FindFirstObjectByType<CozyFluidSim>();
+                if (fsim != null) fsim.Prewarm(12f);
                 var lm = Object.FindFirstObjectByType<CozyLightingMode>();
                 if (lm != null)
                 {
@@ -188,12 +191,14 @@ namespace SupraNova.CozyBeach.EditorTools
                     EditorSceneManager.SaveScene(lm.gameObject.scene, ScenePath);
                 }
                 else RenderPreview(PreviewName(CozyMode.Day));
+                if (fsim != null && lm != null) { fsim.Init(); EditorSceneManager.SaveScene(lm.gameObject.scene, ScenePath); }
             }
             catch (System.Exception e)
             {
                 notes.Add("BUILD EXCEPTION (" + (island ? "island" : "beach") + "): " + e);
                 Debug.LogError("[CozyBeach] Build failed: " + e);
             }
+            finally { flatProfile = false; }
         }
 
         // ================================================================ scene
@@ -324,6 +329,20 @@ namespace SupraNova.CozyBeach.EditorTools
             arc.center = new Vector3(0f, 0f, 0f);
             arc.radius = 24f;
 
+            if (!islandScene)
+            {
+                foreach (var n in new[] { "Sand Ground", "Tile Sides", "Tile Rim", "Water", "Water Sides" })
+                { var t = tile.Find(n); if (t != null) t.gameObject.SetActive(false); }
+                var trail = lmGo.GetComponent<CozyWaterTrail>(); if (trail != null) Object.DestroyImmediate(trail);   // the sim's Push tool replaces it
+                var fs = AddFluidToScene(cam, "Beach", waterRocks);
+                if (fs != null)
+                {
+                    var sdl = looks.Find(l => l.name == "Sandcastle Demo");
+                    if (sdl != null) { applier.SetAll(sdl); notes.Add("Look applied: Sandcastle Demo (fluid beach)"); }
+                    Tonemapping tmap; if (vol.sharedProfile.TryGet(out tmap)) { tmap.mode.Override(TonemappingMode.None); EditorUtility.SetDirty(vol.sharedProfile); }
+                    camGo.transform.position = new Vector3(-2f, 21f, -50f); camGo.transform.LookAt(new Vector3(1f, -1.5f, 0f));
+                }
+            }
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.SaveAssets();
             notes.Add("Scene saved: " + ScenePath + " (water rocks with foam rings: " + waterRocks.Count + ", night lights: " + nightLights.Count + ")");

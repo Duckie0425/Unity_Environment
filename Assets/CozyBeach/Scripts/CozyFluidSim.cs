@@ -30,14 +30,16 @@ namespace SupraNova.CozyBeach
         public Camera cam;
 
         [Header("Water")]
-        public float gravity = 9.81f;
+        public float gravity = 25f;               // toy-scale: waves rush up fast like Sandcastle's
+        [Range(0f, 1f)] public float backwashDrag = 0.3f;   // slow drain back to sea
+        [Range(0f, 0.6f)] public float waveMean = 0.3f;
         public float friction = 0.04f;
         public float thinFriction = 0.006f;
         [Range(0f, 0.5f)] public float smoothing = 0.25f;
         [Range(-0.4f, 0.4f)] public float tide = 0f;
-        [Range(0f, 0.8f)] public float waveHeight = 0.5f;
+        [Range(0f, 0.8f)] public float waveHeight = 0.4f;
         [Range(2f, 12f)] public float wavePeriod = 5f;
-        [Range(0.05f, 0.6f)] public float waveSkew = 0.14f;
+        [Range(0.05f, 0.6f)] public float waveSkew = 0.1f;
         public float spongeCells = 14f;
         [Range(0f, 3f)] public float simSpeed = 1f;
 
@@ -143,7 +145,7 @@ namespace SupraNova.CozyBeach
         {
             compute.SetInt("_NX", NX); compute.SetInt("_NY", NY);
             compute.SetFloat("_Cell", rect.z / NX); compute.SetFloat("_Dt", Dt); compute.SetFloat("_Time", t);
-            compute.SetFloat("_G", gravity); compute.SetFloat("_Friction", friction); compute.SetFloat("_ThinFriction", thinFriction); compute.SetFloat("_Vis", smoothing);
+            compute.SetFloat("_G", gravity); compute.SetFloat("_Friction", friction); compute.SetFloat("_ThinFriction", thinFriction); compute.SetFloat("_BackFriction", backwashDrag); compute.SetFloat("_WaveMean", waveMean); compute.SetFloat("_Vis", smoothing);
             compute.SetFloat("_SeaLevel", tide); compute.SetFloat("_WaveAmp", waveHeight); compute.SetFloat("_WavePeriod", wavePeriod);
             compute.SetFloat("_WaveSkew", waveSkew); compute.SetFloat("_SpongeCells", spongeCells);
             float big = t < bigWaveUntil ? Mathf.Sin(Mathf.Clamp01((bigWaveUntil - t) / wavePeriod) * Mathf.PI) * 2.2f : 0f;
@@ -372,6 +374,7 @@ namespace SupraNova.CozyBeach
             Slider("Wave period (s)", ref wavePeriod, 2f, 12f);
             Slider("Tide", ref tide, -0.4f, 0.4f);
             Slider("Sim speed", ref simSpeed, 0f, 3f);
+            Slider("Backwash drag", ref backwashDrag, 0f, 1f);
             Slider("Wet sand stiffness", ref wetTalus, 0.5f, 8f);
             Slider("Erosion", ref erosion, 0f, 0.3f);
             Slider("Wave-front foam", ref foamFront, 0f, 30f);

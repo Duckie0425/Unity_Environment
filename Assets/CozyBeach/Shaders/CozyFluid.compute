@@ -39,7 +39,9 @@ float _Cell, _Dt, _Time;
 float _G;                 // gravity
 float _Friction;          // flux damping per second
 float _Vis;               // flux smoothing (removes cell-sized ripple noise)
-float _ThinFriction;      // extra damping in very thin water (stops jitter on wet films)
+float _ThinFriction;
+float _BackFriction;      // extra drag on thin water flowing back out to sea (+x): the backwash lingers, like it soaks into sand
+float _WaveMean;      // extra damping in very thin water (stops jitter on wet films)
 float _SeaLevel;          // tide-adjusted mean sea level
 float _WaveAmp, _WavePeriod, _WaveSkew, _BigWave;
 float _SpongeCells;       // width of the wave-maker band at the +x edge (in cells)
@@ -61,7 +63,7 @@ float SeaSurface(float z)
 {
     float ph = frac(_Time / _WavePeriod + z * 0.008 + sin(z * 0.11) * 0.03);
     float s = ph < _WaveSkew ? smoothstep(0.0, _WaveSkew, ph) : 1.0 - smoothstep(_WaveSkew, 1.0, ph);
-    float wave = (s - 0.42) * _WaveAmp * (1.0 + _BigWave);
+    float wave = (s - _WaveMean) * _WaveAmp * (1.0 + _BigWave);
     return _SeaLevel + wave;
 }
 
@@ -102,7 +104,8 @@ void KFlux(uint3 id : SV_DispatchThreadID)
         // pipe area ~ the water depth over the pipe's sill (the higher of the two sand heights)
         float depthPipe = max(hc, hn) - max(tc, tn);
         float area = _Cell * clamp(depthPipe, 0.0, 3.0);
-        float v = (k == 0 ? f.x : k == 1 ? f.y : k == 2 ? f.z : f.w) * damp + _Dt * _G * area * dh / _Cell;
+        float dk = k == 1 ? damp * exp(-_Dt * _BackFriction / (wc + 0.03)) : damp;
+        float v = (k == 0 ? f.x : k == 1 ? f.y : k == 2 ? f.z : f.w) * dk + _Dt * _G * area * dh / _Cell;
         // Push: drag the water along with the pointer (target flux = pointer speed x pipe area)
         float pushTarget = max(0.0, dot(float2(nb[k]), _BrushDir.xy)) * _Cell * max(wc, 0.02) * 1.2;
         if (pushW > 0.0 && pushTarget > v) v = lerp(v, pushTarget, saturate(_Dt * 6.0 * pushW));   // relax toward the pointer's flow, never runaway
