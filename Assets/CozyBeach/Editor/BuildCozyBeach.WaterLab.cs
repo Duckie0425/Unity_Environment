@@ -148,7 +148,7 @@ namespace SupraNova.CozyBeach.EditorTools
             // ---- the simulated sand + water
             var sandMat = GetOrCreateMat("V7_FluidSand", sandShader);
             var waterMat = GetOrCreateMat("V7_FluidWater", waterShader);
-            sandMat.SetColor("_SideColor", Hex("9C8672"));
+            sandMat.SetColor("_SideColor", Hex("AD8684")); sandMat.SetFloat("_Brightness", 1.15f);
             // materials persist between builds, so always push the tuned values (shader defaults only apply on creation)
             sandMat.SetFloat("_Wrap", 0.4f); sandMat.SetFloat("_Speckle", 0.55f); sandMat.SetFloat("_SpeckleScale", 9f);
             sandMat.SetFloat("_Ripple", 0.6f); sandMat.SetFloat("_WetGloss", 0.45f); sandMat.SetFloat("_Caustics", 0.45f);

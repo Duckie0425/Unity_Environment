@@ -144,7 +144,7 @@ Shader "SupraNova/CozyFluidWater"
 
                 // sky reflection + sun glint
                 float ndv = saturate(dot(n, v));
-                float fres = 0.02 + 0.25 * pow(1.0 - ndv, 5.0);
+                float fres = 0.02 + 0.1 * pow(1.0 - ndv, 5.0);
                 float3 sky = lerp(unity_FogColor.rgb, float3(1, 1, 1), 0.4);
                 col = lerp(col, sky, fres);
                 float3 h = normalize(l.direction + v);
@@ -158,7 +158,7 @@ Shader "SupraNova/CozyFluidWater"
                 fq += fdir * dot(fq, fdir) * -0.2;
                 float fn = Fbm(float3(fq, t * 0.35));
                 float fv = foam * _FoamAmount;
-                float core = smoothstep(0.12, 0.28, fv + (fn - 0.5) * 0.14);            // crisp white band at the wave front
+                float core = smoothstep(0.18, 0.32, fv + (fn - 0.5) * 0.14);            // crisp white band at the wave front
                 float lace = smoothstep(0.58, 0.78, fn) * smoothstep(0.03, 0.1, fv) * (1.0 - core);   // bubbly swirls it leaves behind
                 float bubbles = saturate(core + lace * 0.8);
                 float3 foamCol = float3(0.97, 0.98, 0.96) * (SampleSH(float3(0, 1, 0)) * 0.6 + l.color * 0.7 * sh);

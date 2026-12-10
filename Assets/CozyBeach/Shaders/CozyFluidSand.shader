@@ -13,6 +13,7 @@ Shader "SupraNova/CozyFluidSand"
         _WetGloss ("Wet Sand Gloss", Range(0,1)) = 0.45
         _Caustics ("Caustics", Range(0,3)) = 1.2
         _SideColor ("Tile Side Colour", Color) = (0.86, 0.74, 0.6, 1)
+        _Brightness ("Sand Brightness", Range(0.5,1.5)) = 1
     }
     SubShader
     {
@@ -21,7 +22,7 @@ Shader "SupraNova/CozyFluidSand"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         CBUFFER_START(UnityPerMaterial)
-            float _Wrap, _Speckle, _SpeckleScale, _Ripple, _WetGloss, _Caustics;
+            float _Wrap, _Speckle, _SpeckleScale, _Ripple, _WetGloss, _Caustics, _Brightness;
             half4 _SideColor;
         CBUFFER_END
         TEXTURE2D(_FluidTex); SAMPLER(sampler_FluidTex);
@@ -169,7 +170,7 @@ Shader "SupraNova/CozyFluidSand"
                     float rfade = _Ripple * saturate(wet + under) * (0.4 + 0.6 * Noise3(float3(rq * 0.4, 4.0))) * saturate(1.0 - fwidth(ph) * 0.45);
                     n = normalize(n + float3(-cos(ph) * 0.35, 0, -cos(ph)) * 0.06 * rfade);
                     c *= 1.0 - 0.06 * rfade * (0.5 + 0.5 * sin(ph));
-                    albedo = c;
+                    albedo = c * _Brightness;
                 }
 
                 float4 shadowCoord = TransformWorldToShadowCoord(pw);

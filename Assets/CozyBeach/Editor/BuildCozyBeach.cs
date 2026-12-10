@@ -19,7 +19,7 @@ namespace SupraNova.CozyBeach.EditorTools
     [InitializeOnLoad]
     public static partial class BuildCozyBeach
     {
-        const string Version = "version=6.12-lush";
+        const string Version = "version=6.13-calib";
         const string Root = "Assets/CozyBeach";
         const string BeachScenePath = Root + "/CozyBeach.unity";
         const string IslandScenePath = Root + "/CozyIsland.unity";
@@ -28,7 +28,7 @@ namespace SupraNova.CozyBeach.EditorTools
         const string MatDir = Root + "/Materials";
         const string MeshDir = Root + "/Meshes";
         const string ShaderDir = Root + "/Shaders";
-        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.12-lush";
+        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.13-calib";
 
         static float TX0 = -21f, TX1 = 21f, TZ0 = -12f, TZ1 = 12f;
         static int NX = 126, NZ = 72;
@@ -1283,6 +1283,16 @@ namespace SupraNova.CozyBeach.EditorTools
                 sd.waterShallow = SeedHex("9EE6DA"); sd.waterMid = SeedHex("2FB2C8"); sd.waterDeep = SeedHex("0E3F78");
                 sd.shallowAlpha = 0.04f; sd.deepAlpha = 0.92f; sd.deepDepth = 1.5f;
                 sd.notes += " [sd3] Royal-blue deep water, cyan-turquoise shelf.";
+                EditorUtility.SetDirty(sd);
+            }
+            if (sd != null && !sd.notes.Contains("[sd4]"))
+            {
+                // [sd4]: calibrated against the 6.12 render vs the Sandcastle screenshot (whole image ~15% too dark,
+                // deep water navy instead of vivid blue, shelf too grey)
+                sd.waterShallow = SeedHex("8EE2D8"); sd.waterMid = SeedHex("1FB5C0"); sd.waterDeep = SeedHex("0D5C96");
+                sd.shallowAlpha = 0.12f; sd.deepAlpha = 0.8f; sd.deepDepth = 1.5f;
+                sd.exposure = 0.12f; sd.contrast = 8f; sd.saturation = 6f;
+                sd.notes += " [sd4] Brighter overall, vivid blue deep water, turquoise shelf.";
                 EditorUtility.SetDirty(sd);
             }
             // one-time retune of the starter look toward Reference/starter_beach.png (keeps any later edits)

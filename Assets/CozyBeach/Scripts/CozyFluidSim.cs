@@ -51,8 +51,8 @@ namespace SupraNova.CozyBeach
 
         [Header("Foam")]
         [Range(0f, 4f)] public float foamGen = 0.25f;
-        [Range(0f, 30f)] public float foamFront = 12f;
-        [Range(0.2f, 8f)] public float foamLife = 0.9f;
+        [Range(0f, 30f)] public float foamFront = 7f;
+        [Range(0.2f, 8f)] public float foamLife = 0.55f;
 
         [Header("Tools")]
         public Tool tool = Tool.Dig;
