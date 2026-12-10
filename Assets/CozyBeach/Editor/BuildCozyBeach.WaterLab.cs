@@ -75,7 +75,7 @@ namespace SupraNova.CozyBeach.EditorTools
             {
                 float gy = SandHeight(r.x, r.y);
                 string[] dark = { "4A403A", "544840", "3F3733", "5C5047" };
-                Boulder(propsRoot, new Vector3(r.x, gy - r.z * 0.12f, r.y), r.z, dark[rng.Next(dark.Length)], gy > -0.3f);
+                FacetRock(propsRoot, new Vector3(r.x, gy - r.z * 0.1f, r.y), r.z, dark[rng.Next(dark.Length)]);
                 float rr = r.z * 0.42f, top = r.z * 0.32f;
                 int ci = Mathf.RoundToInt((r.x - TX0) / cell), cj = Mathf.RoundToInt((r.y - TZ0) / cell), span = Mathf.CeilToInt(rr / cell) + 1;
                 for (int j = Mathf.Max(0, cj - span); j <= Mathf.Min(FluidNY - 1, cj + span); j++)
@@ -93,25 +93,53 @@ namespace SupraNova.CozyBeach.EditorTools
             var hardTex = SaveFloatTex(hard, "WaterLabHard");
 
             // ---- vegetation on the high sand at the back, coral + sea grass past the drop-off
-            for (int n = 0; n < 70; n++)
+            // back beach: dense patches of green ground cover, yellow grasses and white / orange flowers that thin out
+            // toward the water, sparse tufts in between (Sandcastle demo layout)
+            for (int n = 0; n < 1100; n++)
             {
-                float x = Rnd(-18.5f, -9f), z = Rnd(-11f, 11f);
-                if (Mathf.PerlinNoise(x * 0.25f + 3f, z * 0.25f) < 0.42f) continue;
+                float x = Rnd(-20.5f, -3f), z = Rnd(-11.6f, 11.6f);
+                float shore = Mathf.InverseLerp(-3f, -17f, x);
+                float patch = Mathf.PerlinNoise(x * 0.16f + 3f, z * 0.16f + 7f) * 0.75f + Mathf.PerlinNoise(x * 0.5f, z * 0.5f + 2f) * 0.25f;
                 Vector3 p = Ground(x, z, 0f);
-                double roll = rng.NextDouble();
-                if (roll < 0.45) DryGrass(propsRoot, p);
-                else if (roll < 0.85) LeafCarpet(propsRoot, p, Rnd(0.5f, 1.0f));
-                else FlowerCluster(propsRoot, p, rng.NextDouble() < 0.5);
+                if (p.y < 0.35f) continue;
+                if (patch + shore * 0.35f > 0.78f)
+                {
+                    double roll = rng.NextDouble();
+                    if (roll < 0.34) GreenBush(propsRoot, p, Rnd(0.6f, 1.1f));
+                    else if (roll < 0.56) LeafCarpet(propsRoot, p, Rnd(0.8f, 1.5f));
+                    else if (roll < 0.7) SpikeTuft(propsRoot, p);
+                    else if (roll < 0.8) DryGrass(propsRoot, p);
+                    else if (roll < 0.9) BloomBush(propsRoot, p, true);
+                    else FlowerCluster(propsRoot, p, rng.NextDouble() < 0.4);
+                }
+                else if (rng.NextDouble() < 0.06 + shore * 0.08)
+                {
+                    if (rng.NextDouble() < 0.6) GrassTuft(propsRoot, p); else DryGrass(propsRoot, p);
+                }
+            }
+            // a row of pines where the dunes meet the beach
+            for (int n = 0; n < 11; n++)
+            {
+                float z = Mathf.Lerp(5.2f, 11.2f, n / 10f) + Rnd(-0.3f, 0.3f), x = -4.2f + Mathf.Sin(n * 0.9f) * 0.8f + Rnd(-0.4f, 0.4f);
+                PlaceFir(propsRoot, Ground(x, z, 0f), n, Rnd(0.85f, 1.2f));
+            }
+            Duck(propsRoot, Ground(-14f, -3.5f, 0f)); Duck(propsRoot, Ground(-11.5f, 4.2f, 0f));
+            for (int n = 0; n < 260; n++)
+            {
+                float x = Rnd(-20f, 1.5f), z = Rnd(-11.6f, 11.6f);
+                Vector3 p = Ground(x, z, 0f);
+                if (p.y < 0.3f) continue;
+                Pebble(propsRoot, p, Rnd(0.05f, 0.14f), rng.NextDouble() < 0.5 ? "4E423A" : "5E5046");
             }
             string[] coralHex = { "F28C5A", "E86A4A", "FF7F6E", "F6B26B", "D9604A" };
-            for (int n = 0; n < 220; n++)
+            for (int n = 0; n < 650; n++)
             {
-                float x = Rnd(9f, 20.5f), z = Rnd(-11.5f, 11.5f);
+                float x = Rnd(7f, 20.6f), z = Rnd(-11.6f, 11.6f);
                 Vector3 p = Ground(x, z, 0f);
-                if (p.y > -1.2f) continue;
+                if (p.y > -0.9f) continue;
                 float patch = Mathf.PerlinNoise(x * 0.3f + 9f, z * 0.3f + 2f);
-                if (patch > 0.55f && rng.NextDouble() < 0.6) BranchCoral(underRoot, p, coralHex[rng.Next(coralHex.Length)]);
-                else if (patch > 0.38f) SeaGrassTuft(underRoot, p);
+                if (patch > 0.6f && rng.NextDouble() < 0.5) BranchCoral(underRoot, p, coralHex[rng.Next(coralHex.Length)]);
+                else if (patch > 0.36f) SeaGrassTuft(underRoot, p);
             }
             ApplyWindBases(propsRoot); ApplyWindBases(underRoot);
 
@@ -120,11 +148,11 @@ namespace SupraNova.CozyBeach.EditorTools
             // ---- the simulated sand + water
             var sandMat = GetOrCreateMat("V7_FluidSand", sandShader);
             var waterMat = GetOrCreateMat("V7_FluidWater", waterShader);
-            sandMat.SetColor("_SideColor", Hex("E6D2B4"));
+            sandMat.SetColor("_SideColor", Hex("9C8672"));
             // materials persist between builds, so always push the tuned values (shader defaults only apply on creation)
             sandMat.SetFloat("_Wrap", 0.4f); sandMat.SetFloat("_Speckle", 0.55f); sandMat.SetFloat("_SpeckleScale", 9f);
-            sandMat.SetFloat("_Ripple", 0.6f); sandMat.SetFloat("_WetGloss", 0.45f); sandMat.SetFloat("_Caustics", 1.2f);
-            waterMat.SetFloat("_Gloss", 2200f); waterMat.SetFloat("_SpecBoost", 0.8f); waterMat.SetFloat("_Ripples", 0.35f); waterMat.SetFloat("_FoamAmount", 1f);
+            sandMat.SetFloat("_Ripple", 0.6f); sandMat.SetFloat("_WetGloss", 0.45f); sandMat.SetFloat("_Caustics", 0.45f);
+            waterMat.SetFloat("_Gloss", 2200f); waterMat.SetFloat("_SpecBoost", 0.3f); waterMat.SetFloat("_Ripples", 0.28f); waterMat.SetFloat("_FoamAmount", 1f);
             EditorUtility.SetDirty(sandMat); EditorUtility.SetDirty(waterMat);
             var fluidGo = new GameObject("Fluid Beach");
             var sandGo = new GameObject("Fluid Sand", typeof(MeshFilter), typeof(MeshRenderer));
@@ -185,6 +213,46 @@ namespace SupraNova.CozyBeach.EditorTools
             EditorSceneManager.SaveScene(scene, WaterLabPath);
             AssetDatabase.SaveAssets();
             notes.Add("Water Lab saved: " + WaterLabPath);
+        }
+
+        // low-poly faceted rock (flat-shaded triangles), like the sharp dark rocks in Sandcastle
+        static void FacetRock(Transform parent, Vector3 pos, float size, string hex)
+        {
+            int v = rng.Next(8);
+            Mesh m = CachedMesh("FacetRock" + v, () => MeshFacetRock(900 + v, v % 3 == 0));
+            float s = size * 0.55f;
+            Part("Rock", parent, m, Mat(hex, "rock"), pos, new Vector3(0f, Rnd(0f, 360f), 0f), new Vector3(s * Rnd(0.9f, 1.15f), s * Rnd(0.85f, 1.1f), s * Rnd(0.85f, 1.1f)));
+        }
+
+        static Mesh MeshFacetRock(int seed, bool tall)
+        {
+            Mesh ico = MeshIco(1, seed, 0f);
+            var vs = ico.vertices; var tris = ico.triangles;
+            Object.DestroyImmediate(ico);
+            var r = new System.Random(seed);
+            for (int i = 0; i < vs.Length; i++)
+            {
+                Vector3 d = vs[i].normalized;
+                float rad = 0.78f + 0.34f * (float)r.NextDouble();
+                Vector3 p = d * rad;
+                p.y *= tall ? 1.55f : 0.95f;
+                if (tall && p.y > 0.4f) { p.x *= 0.7f; p.z *= 0.7f; }
+                p.y = Mathf.Max(p.y, -0.25f) + 0.25f;
+                vs[i] = p;
+            }
+            var nv = new List<Vector3>(); var nn = new List<Vector3>(); var nc = new List<Color>(); var nt = new List<int>();
+            for (int t = 0; t < tris.Length; t += 3)
+            {
+                Vector3 a = vs[tris[t]], b = vs[tris[t + 1]], c = vs[tris[t + 2]];
+                Vector3 n = Vector3.Cross(b - a, c - a).normalized;
+                float shade = 0.82f + 0.24f * (float)r.NextDouble() + 0.08f * n.y;
+                Color col = new Color(shade, shade, shade, 1f);
+                for (int k = 0; k < 3; k++) { nt.Add(nv.Count); nv.Add(k == 0 ? a : k == 1 ? b : c); nn.Add(n); nc.Add(col); }
+            }
+            var m = new Mesh { name = "FacetRock" + seed };
+            m.SetVertices(nv); m.SetNormals(nn); m.SetColors(nc); m.SetTriangles(nt, 0);
+            m.RecalculateBounds();
+            return m;
         }
 
         static Texture2D SaveFloatTex(float[] data, string name)

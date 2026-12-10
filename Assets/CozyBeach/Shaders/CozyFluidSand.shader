@@ -191,7 +191,8 @@ Shader "SupraNova/CozyFluidSand"
                 col += albedo * _CozyRimColor.rgb * saturate(dot(n, rimDir)) * _CozyRimColor.a * 0.3;
                 if (i.side < 0.5 && depth > 0.003)
                 {
-                    float c = Caustic(pw.xz, _TimeParameters.x) * smoothstep(0.003, 0.08, depth) * (1.0 - saturate(depth / 2.2));
+                    float2 cq = pw.xz * 1.6;
+                    float c = Caustic(cq, _TimeParameters.x) * smoothstep(0.003, 0.08, depth) * (1.0 - saturate(depth / 2.2)) * saturate(1.0 - length(fwidth(cq)) * 2.5);
                     col += lerp(_CozyCausticTint.rgb, float3(1, 1, 1), 0.5) * c * _Caustics * atten * 0.55 * (1.0 - smoothstep(0.6, 2.4, depth));
                 }
                 if (i.side < 0.5)

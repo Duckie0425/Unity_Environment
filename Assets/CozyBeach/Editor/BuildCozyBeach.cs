@@ -19,7 +19,7 @@ namespace SupraNova.CozyBeach.EditorTools
     [InitializeOnLoad]
     public static partial class BuildCozyBeach
     {
-        const string Version = "version=6.11-nobox";
+        const string Version = "version=6.12-lush";
         const string Root = "Assets/CozyBeach";
         const string BeachScenePath = Root + "/CozyBeach.unity";
         const string IslandScenePath = Root + "/CozyIsland.unity";
@@ -28,7 +28,7 @@ namespace SupraNova.CozyBeach.EditorTools
         const string MatDir = Root + "/Materials";
         const string MeshDir = Root + "/Meshes";
         const string ShaderDir = Root + "/Shaders";
-        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.11-nobox";
+        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.12-lush";
 
         static float TX0 = -21f, TX1 = 21f, TZ0 = -12f, TZ1 = 12f;
         static int NX = 126, NZ = 72;
@@ -1275,6 +1275,14 @@ namespace SupraNova.CozyBeach.EditorTools
                 sd.waterShallow = SeedHex("BDEBDC"); sd.waterMid = SeedHex("6CCBBE"); sd.waterDeep = SeedHex("3AA3AE");
                 sd.shallowAlpha = 0.03f; sd.deepAlpha = 0.6f; sd.deepDepth = 1.9f;
                 sd.notes += " [sd2] Re-measured from SandCastle1.mp4: brighter yellow-beige sand, subtle wet sand, clear turquoise water.";
+                EditorUtility.SetDirty(sd);
+            }
+            if (sd != null && !sd.notes.Contains("[sd3]"))
+            {
+                // [sd3]: measured from the user's Sandcastle screenshot: deep water is a saturated royal blue (#1A517B)
+                sd.waterShallow = SeedHex("9EE6DA"); sd.waterMid = SeedHex("2FB2C8"); sd.waterDeep = SeedHex("0E3F78");
+                sd.shallowAlpha = 0.04f; sd.deepAlpha = 0.92f; sd.deepDepth = 1.5f;
+                sd.notes += " [sd3] Royal-blue deep water, cyan-turquoise shelf.";
                 EditorUtility.SetDirty(sd);
             }
             // one-time retune of the starter look toward Reference/starter_beach.png (keeps any later edits)
