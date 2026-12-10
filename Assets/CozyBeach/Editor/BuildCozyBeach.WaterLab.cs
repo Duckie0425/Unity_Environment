@@ -28,6 +28,22 @@ namespace SupraNova.CozyBeach.EditorTools
 
         public static void BuildWaterLab()
         {
+            flatProfile = true;
+            try { BuildWaterLabInner(); } finally { flatProfile = false; }
+        }
+
+        // Sandcastle's tile seen from the side: a nearly flat sand plain, a short gentle beach face down to the water,
+        // then one long slope under a slab of water that slowly deepens to ~1.5 at the far edge
+        static float FlatProfileHeight(float x, float z)
+        {
+            float s = LandS(x, z);
+            float n = (Mathf.PerlinNoise(x * 0.3f + 11.3f, z * 0.3f + 4.7f) - 0.5f) * 0.08f;
+            if (s >= 0f) return 0.42f * SS(0f, 3.5f, s) + n * SS(0f, 2f, s) + 0.05f * SS(6f, 20f, s) * Mathf.Sin(x * 0.25f + z * 0.2f);
+            return -1.5f * Mathf.Pow(Mathf.Clamp01(-s / 15f), 1.15f) - 0.08f * (1f - Mathf.Exp(s * 0.9f)) + n * 0.5f;
+        }
+
+        static void BuildWaterLabInner()
+        {
             islandScene = false;
             TX0 = -21f; TX1 = 21f; TZ0 = -12f; TZ1 = 12f;
             meshCache.Clear(); matCache.Clear(); placed.Clear(); waterRocks.Clear(); nightLights.Clear();
@@ -101,7 +117,7 @@ namespace SupraNova.CozyBeach.EditorTools
                 float shore = Mathf.InverseLerp(-3f, -17f, x);
                 float patch = Mathf.PerlinNoise(x * 0.16f + 3f, z * 0.16f + 7f) * 0.75f + Mathf.PerlinNoise(x * 0.5f, z * 0.5f + 2f) * 0.25f;
                 Vector3 p = Ground(x, z, 0f);
-                if (p.y < 0.35f) continue;
+                if (p.y < 0.32f) continue;
                 if (patch + shore * 0.35f > 0.78f)
                 {
                     double roll = rng.NextDouble();
@@ -148,7 +164,7 @@ namespace SupraNova.CozyBeach.EditorTools
             // ---- the simulated sand + water
             var sandMat = GetOrCreateMat("V7_FluidSand", sandShader);
             var waterMat = GetOrCreateMat("V7_FluidWater", waterShader);
-            sandMat.SetColor("_SideColor", Hex("AD8684")); sandMat.SetFloat("_Brightness", 1.12f);
+            sandMat.SetColor("_SideColor", Hex("AD8684")); sandMat.SetFloat("_Brightness", 1f);
             // materials persist between builds, so always push the tuned values (shader defaults only apply on creation)
             sandMat.SetFloat("_Wrap", 0.4f); sandMat.SetFloat("_Speckle", 0.55f); sandMat.SetFloat("_SpeckleScale", 9f);
             sandMat.SetFloat("_Ripple", 0.6f); sandMat.SetFloat("_WetGloss", 0.45f); sandMat.SetFloat("_Caustics", 0.45f);
@@ -166,6 +182,8 @@ namespace SupraNova.CozyBeach.EditorTools
             var vol = new GameObject("Cozy Post Volume").AddComponent<Volume>();
             vol.isGlobal = true;
             try { vol.sharedProfile = BuildVolumeProfile(); } finally { volumeOverride = null; }
+            // no tonemapping in the lab: the Neutral curve squashed the bright sand's red channel into a greenish yellow
+            Tonemapping tmap; if (vol.sharedProfile.TryGet(out tmap)) { tmap.mode.Override(TonemappingMode.None); EditorUtility.SetDirty(vol.sharedProfile); }
 
             var camGo = new GameObject("Main Camera"); camGo.tag = "MainCamera";
             var cam = camGo.AddComponent<Camera>();
@@ -222,9 +240,9 @@ namespace SupraNova.CozyBeach.EditorTools
                 var wm = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/V8_SeamlessWater.mat");
                 if (wm != null)
                 {
-                    wm.SetColor("_ShallowColor", new Color(0.55f, 0.80f, 0.74f)); wm.SetColor("_MidColor", new Color(0.07f, 0.52f, 0.62f));
+                    wm.SetColor("_ShallowColor", new Color(0.55f, 0.80f, 0.74f)); wm.SetColor("_MidColor", new Color(0.05f, 0.42f, 0.58f));
                     wm.SetColor("_DeepColor", new Color(0.04f, 0.24f, 0.45f));
-                    wm.SetVector("_Absorb", new Vector4(2.2f, 0.75f, 0.45f, 0f)); wm.SetFloat("_ScatterDepth", 0.9f); wm.SetFloat("_DeepDepth", 1.5f);
+                    wm.SetVector("_Absorb", new Vector4(2.6f, 0.95f, 0.5f, 0f)); wm.SetFloat("_ScatterDepth", 0.9f); wm.SetFloat("_DeepDepth", 1.5f);
                     wm.SetColor("_SideTop", new Color(0.12f, 0.50f, 0.60f)); wm.SetColor("_SideBottom", new Color(0.03f, 0.16f, 0.34f));
                     EditorUtility.SetDirty(wm);
                     ap.waterMaterials = new[] { waterMat };   // Looks keep driving the fallback material only
@@ -235,12 +253,12 @@ namespace SupraNova.CozyBeach.EditorTools
                 if (sim != null && camGo != null)
                 {
                     sim.Prewarm(14f);
-                    camGo.transform.position = new Vector3(-6f, 27f, -41f); camGo.transform.LookAt(new Vector3(1.5f, -0.6f, 0f));
+                    camGo.transform.position = new Vector3(-3f, 17f, -40f); camGo.transform.LookAt(new Vector3(1.5f, -1.2f, 0f));
                     RenderPreview("water_lab_wide.png");
                     sim.Prewarm(1.6f);
                     camGo.transform.position = new Vector3(0.5f, 9f, -14f); camGo.transform.LookAt(new Vector3(5f, -0.2f, -1.5f));
                     RenderPreview("water_lab_shore.png");
-                    camGo.transform.position = new Vector3(-6f, 27f, -41f); camGo.transform.LookAt(new Vector3(1.5f, -0.6f, 0f));
+                    camGo.transform.position = new Vector3(-3f, 17f, -40f); camGo.transform.LookAt(new Vector3(1.5f, -1.2f, 0f));
                     sim.Init();
                 }
                 EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), WaterLabPath);

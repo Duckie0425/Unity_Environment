@@ -200,7 +200,8 @@ namespace SupraNova.CozyBeach.EditorTools
             float s = LandS(x, z);
             if (s >= 0f) return SandHeight(x, z);
             float noise = (Mathf.PerlinNoise(x * 0.35f + 11.3f, z * 0.35f + 4.7f) - 0.5f) * 0.22f;
-            float h = -0.34f * (1f - Mathf.Exp(s * 0.55f)) - 1.95f * SS(-2.2f, -11.5f, s);
+            // one long gentle slope (user: 'more slanted like the screenshot'): ~0.1 deep per unit out, ~1.5 at the far edge
+            float h = -1.5f * Mathf.Pow(Mathf.Clamp01(-s / 15f), 1.15f) - 0.08f * (1f - Mathf.Exp(s * 0.9f));
             h += 0.06f * Mathf.Sin(x * 0.31f + z * 0.17f) * SS(-1f, -4f, s);
             h += noise * Mathf.Lerp(1f, 0.5f, SS(0f, -6f, s));
             foreach (var isl in Islands)

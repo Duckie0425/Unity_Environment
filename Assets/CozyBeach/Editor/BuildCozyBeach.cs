@@ -19,7 +19,7 @@ namespace SupraNova.CozyBeach.EditorTools
     [InitializeOnLoad]
     public static partial class BuildCozyBeach
     {
-        const string Version = "version=6.15-seamless";
+        const string Version = "version=6.19-flat";
         const string Root = "Assets/CozyBeach";
         const string BeachScenePath = Root + "/CozyBeach.unity";
         const string IslandScenePath = Root + "/CozyIsland.unity";
@@ -28,7 +28,7 @@ namespace SupraNova.CozyBeach.EditorTools
         const string MatDir = Root + "/Materials";
         const string MeshDir = Root + "/Meshes";
         const string ShaderDir = Root + "/Shaders";
-        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.15-seamless";
+        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.19-flat";
 
         static float TX0 = -21f, TX1 = 21f, TZ0 = -12f, TZ1 = 12f;
         static int NX = 126, NZ = 72;
@@ -441,8 +441,10 @@ namespace SupraNova.CozyBeach.EditorTools
         }
 
         // ================================================================ terrain shape (static, no editing tools)
+        static bool flatProfile;   // Water Lab: Sandcastle's flat tile profile (see FlatProfileHeight)
         static float LandS(float x, float z)
         {
+            if (flatProfile) return -((x - 1f) * 0.85f + z * 0.18f) + 2f + 0.35f * Mathf.Sin(z * 0.42f + 1f);
             float xs = x - 1.0f;
             return -(xs * 0.85f + z * 0.18f) + 2f + 1.0f * Mathf.Sin(z * 0.42f + 1f) + 0.5f * Mathf.Sin(z * 0.9f + x * 0.25f);
         }
@@ -452,6 +454,7 @@ namespace SupraNova.CozyBeach.EditorTools
         static float SandHeight(float x, float z)
         {
             if (islandScene) return IslandSceneHeight(x, z);
+            if (flatProfile) return FlatProfileHeight(x, z);
             float s = LandS(x, z);
             float h = s > 0f ? 0.95f * (1f - Mathf.Exp(-s * 0.2f)) : -1.1f * (1f - Mathf.Exp(s * 0.22f));   // gentle beach face for the surf run-up
             float land = Mathf.Clamp01(s * 0.5f);
@@ -1310,6 +1313,21 @@ namespace SupraNova.CozyBeach.EditorTools
                 // [sd6]: sand was clipping to a greenish white (albedo boost past 1.0); brighten with exposure instead
                 sd.exposure = 0.3f; sd.saturation = 8f;
                 sd.notes += " [sd6] Exposure instead of albedo boost (no clipped, greenish sand).";
+                EditorUtility.SetDirty(sd);
+            }
+            if (sd != null && !sd.notes.Contains("[sd7]"))
+            {
+                sd.exposure = 0.0f; sd.saturation = 4f;   // [sd7]: lab runs without tonemapping now, so no exposure push
+                sd.notes += " [sd7] For the untonemapped lab.";
+                EditorUtility.SetDirty(sd);
+            }
+            if (sd != null && !sd.notes.Contains("[sd8]"))
+            {
+                // [sd8]: solved per channel from the 6.17 render (blue matched, red/green clipped by the warm sun):
+                // the lit sand lands on the screenshot's #F8D49C only with a near-neutral albedo
+                sd.sandDry = SeedHex("B9B3A0"); sd.sandPale = SeedHex("C1BBA7"); sd.sandDamp = SeedHex("A8A08C"); sd.sandWet = SeedHex("9A927E");
+                sd.sandShallow = SeedHex("ACA48E"); sd.sandDeep = SeedHex("948C78");
+                sd.notes += " [sd8] Neutral sand albedo under the warm sun.";
                 EditorUtility.SetDirty(sd);
             }
             // one-time retune of the starter look toward Reference/starter_beach.png (keeps any later edits)
