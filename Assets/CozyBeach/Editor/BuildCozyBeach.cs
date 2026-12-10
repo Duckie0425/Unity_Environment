@@ -19,7 +19,7 @@ namespace SupraNova.CozyBeach.EditorTools
     [InitializeOnLoad]
     public static partial class BuildCozyBeach
     {
-        const string Version = "version=6.22-swash";
+        const string Version = "version=6.23-waves";
         const string Root = "Assets/CozyBeach";
         const string BeachScenePath = Root + "/CozyBeach.unity";
         const string IslandScenePath = Root + "/CozyIsland.unity";
@@ -28,7 +28,7 @@ namespace SupraNova.CozyBeach.EditorTools
         const string MatDir = Root + "/Materials";
         const string MeshDir = Root + "/Meshes";
         const string ShaderDir = Root + "/Shaders";
-        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.22-swash";
+        const string AutoKey = "SupraNova.CozyBeach.AutoRan.v6.23-waves";
 
         static float TX0 = -21f, TX1 = 21f, TZ0 = -12f, TZ1 = 12f;
         static int NX = 126, NZ = 72;
@@ -334,6 +334,16 @@ namespace SupraNova.CozyBeach.EditorTools
                 foreach (var n in new[] { "Sand Ground", "Tile Sides", "Tile Rim", "Water", "Water Sides" })
                 { var t = tile.Find(n); if (t != null) t.gameObject.SetActive(false); }
                 var trail = lmGo.GetComponent<CozyWaterTrail>(); if (trail != null) Object.DestroyImmediate(trail);   // the sim's Push tool replaces it
+                int removed = 0;
+                foreach (var root in new[] { propsRoot, underRoot })
+                {
+                    if (root == null) continue;
+                    var kill = new List<GameObject>();
+                    foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                        if ((t.name == "Seashell" || t.name == "Starfish" || t.name == "Pebble" || t.name == "Floating Shell") && t.position.y < 0.36f) kill.Add(t.gameObject);
+                    foreach (var g in kill) if (g != null) { Object.DestroyImmediate(g); removed++; }
+                }
+                notes.Add("Fluid beach: removed " + removed + " shells / starfish / pebbles from the swash and shallows");
                 var fs = AddFluidToScene(cam, "Beach", waterRocks);
                 if (fs != null)
                 {
@@ -463,7 +473,7 @@ namespace SupraNova.CozyBeach.EditorTools
         static bool flatProfile;   // Water Lab: Sandcastle's flat tile profile (see FlatProfileHeight)
         static float LandS(float x, float z)
         {
-            if (flatProfile) return -((x - 1f) * 0.85f + z * 0.18f) + 2f + 0.35f * Mathf.Sin(z * 0.42f + 1f);
+            if (flatProfile) return -(x - 2.5f) * 0.95f + 0.15f * Mathf.Sin(z * 0.3f + 1f);   // nearly straight shore, waves arrive parallel
             float xs = x - 1.0f;
             return -(xs * 0.85f + z * 0.18f) + 2f + 1.0f * Mathf.Sin(z * 0.42f + 1f) + 0.5f * Mathf.Sin(z * 0.9f + x * 0.25f);
         }

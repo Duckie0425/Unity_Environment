@@ -164,7 +164,7 @@ namespace SupraNova.CozyBeach.EditorTools
             // ---- the simulated sand + water
             var sandMat = GetOrCreateMat("V7_FluidSand", sandShader);
             var waterMat = GetOrCreateMat("V7_FluidWater", waterShader);
-            sandMat.SetColor("_SideColor", Hex("AD8684")); sandMat.SetFloat("_Brightness", 1f);
+            sandMat.SetColor("_SideColor", Hex("AD8684")); sandMat.SetFloat("_Brightness", 0.95f);
             // materials persist between builds, so always push the tuned values (shader defaults only apply on creation)
             sandMat.SetFloat("_Wrap", 0.4f); sandMat.SetFloat("_Speckle", 0.55f); sandMat.SetFloat("_SpeckleScale", 9f);
             sandMat.SetFloat("_Ripple", 0.6f); sandMat.SetFloat("_WetGloss", 0.45f); sandMat.SetFloat("_Caustics", 0.45f);
@@ -240,7 +240,7 @@ namespace SupraNova.CozyBeach.EditorTools
                 var wm = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/V8_SeamlessWater.mat");
                 if (wm != null) { CalibrateSeamless(wm); ap.waterMaterials = new[] { waterMat }; }
                 sim = Object.FindFirstObjectByType<CozyFluidSim>();
-                if (sim != null) { sim.waveHeight = 0.4f; sim.waveSkew = 0.1f; sim.gravity = 25f; EditorUtility.SetDirty(sim); }
+                if (sim != null) { SandcastleWaves(sim); EditorUtility.SetDirty(sim); }
                 camGo = GameObject.Find("Main Camera");
                 if (sim != null && camGo != null)
                 {
@@ -260,12 +260,19 @@ namespace SupraNova.CozyBeach.EditorTools
             catch (System.Exception e) { notes.Add("SEAMLESS PASS EXCEPTION: " + e); }
         }
 
+        // wave settings tuned in a CPU copy of the sim: ~4 units of swash every 5 s, fronts parallel to the shore, no flooding
+        static void SandcastleWaves(CozyFluidSim sim)
+        {
+            sim.waveHeight = 0.5f; sim.waveSkew = 0.06f; sim.gravity = 28f; sim.backwashDrag = 0.15f; sim.waveMean = 0.35f; sim.waveAngle = 0f;
+            sim.wavePeriod = 5f; sim.foamFront = 11f; sim.foamLife = 0.7f;
+        }
+
         // the calibrated Sandcastle water (Grok's SeamlessWater shader, colours matched to the screenshot)
         static void CalibrateSeamless(Material wm)
         {
-            wm.SetColor("_ShallowColor", new Color(0.55f, 0.80f, 0.74f)); wm.SetColor("_MidColor", new Color(0.05f, 0.42f, 0.58f));
-            wm.SetColor("_DeepColor", new Color(0.04f, 0.24f, 0.45f));
-            wm.SetVector("_Absorb", new Vector4(1.8f, 0.55f, 0.36f, 0f)); wm.SetFloat("_ScatterDepth", 2.2f); wm.SetFloat("_DeepDepth", 1.7f);   // clear 'liquid glass'
+            wm.SetColor("_ShallowColor", new Color(0.45f, 0.82f, 0.82f)); wm.SetColor("_MidColor", new Color(0.0f, 0.46f, 0.62f));
+            wm.SetColor("_DeepColor", new Color(0.02f, 0.26f, 0.48f)); wm.SetFloat("_SimFoam", 1f);
+            wm.SetVector("_Absorb", new Vector4(2.2f, 0.7f, 0.42f, 0f)); wm.SetFloat("_ScatterDepth", 1.6f); wm.SetFloat("_DeepDepth", 1.7f);   // clear but vivid
             wm.SetFloat("_Refract", 0.06f); wm.SetFloat("_FresnelAmt", 0.5f); wm.SetFloat("_Caustics", 0.3f);
             wm.SetFloat("_FoamWidth", 0.05f); wm.SetFloat("_FoamAmount", 1.1f);   // depth-based shore foam is a thin line on the gentle slope
             wm.SetColor("_SideTop", new Color(0.12f, 0.50f, 0.60f)); wm.SetColor("_SideBottom", new Color(0.03f, 0.16f, 0.34f));
@@ -304,7 +311,7 @@ namespace SupraNova.CozyBeach.EditorTools
                 }
             var hTex = SaveFloatTex(height, tag + "Height"); var hdTex = SaveFloatTex(hard, tag + "Hard");
             var sandMat = GetOrCreateMat("V7_FluidSand", sandShader);
-            sandMat.SetColor("_SideColor", Hex("AD8684")); sandMat.SetFloat("_Brightness", 1f);
+            sandMat.SetColor("_SideColor", Hex("AD8684")); sandMat.SetFloat("_Brightness", 0.95f);
             sandMat.SetFloat("_Wrap", 0.4f); sandMat.SetFloat("_Speckle", 0.55f); sandMat.SetFloat("_SpeckleScale", 9f);
             sandMat.SetFloat("_Ripple", 0.4f); sandMat.SetFloat("_WetGloss", 0.45f);
             sandMat.SetFloat("_Caustics", waterShader.name == "SupraNova/SeamlessWater" ? 0f : 0.45f);   // SeamlessWater draws its own caustics
@@ -322,7 +329,7 @@ namespace SupraNova.CozyBeach.EditorTools
             sim.compute = compute; sim.initHeight = hTex; sim.hardMask = hdTex;
             sim.rect = new Vector4(TX0, TZ0, TX1 - TX0, TZ1 - TZ0); sim.baseY = BaseY;
             sim.sandFilter = sandGo.GetComponent<MeshFilter>(); sim.waterFilter = waterGo.GetComponent<MeshFilter>();
-            sim.cam = cam; sim.waveHeight = 0.4f; sim.waveSkew = 0.1f; sim.gravity = 25f;
+            sim.cam = cam; SandcastleWaves(sim);
             sim.Init();
             notes.Add("Fluid " + tag + " ready: " + sim.Ready + " (water shader " + waterShader.name + ")");
             return sim;

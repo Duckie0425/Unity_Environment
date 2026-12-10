@@ -41,7 +41,8 @@ float _Friction;          // flux damping per second
 float _Vis;               // flux smoothing (removes cell-sized ripple noise)
 float _ThinFriction;
 float _BackFriction;      // extra drag on thin water flowing back out to sea (+x): the backwash lingers, like it soaks into sand
-float _WaveMean;      // extra damping in very thin water (stops jitter on wet films)
+float _WaveMean;
+float _WaveAngle;         // 0 = fronts parallel to the shore (Sandcastle), 1 = slightly angled      // extra damping in very thin water (stops jitter on wet films)
 float _SeaLevel;          // tide-adjusted mean sea level
 float _WaveAmp, _WavePeriod, _WaveSkew, _BigWave;
 float _SpongeCells;       // width of the wave-maker band at the +x edge (in cells)
@@ -61,7 +62,7 @@ float Hash(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.
 // wave maker: a skewed swell (fast rise, slow fall) with a slight angle along z
 float SeaSurface(float z)
 {
-    float ph = frac(_Time / _WavePeriod + z * 0.008 + sin(z * 0.11) * 0.03);
+    float ph = frac(_Time / _WavePeriod + (z * 0.008 + sin(z * 0.11) * 0.03) * _WaveAngle);
     float s = ph < _WaveSkew ? smoothstep(0.0, _WaveSkew, ph) : 1.0 - smoothstep(_WaveSkew, 1.0, ph);
     float wave = (s - _WaveMean) * _WaveAmp * (1.0 + _BigWave);
     return _SeaLevel + wave;
