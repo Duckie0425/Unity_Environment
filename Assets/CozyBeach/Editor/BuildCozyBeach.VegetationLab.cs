@@ -33,7 +33,7 @@ namespace SupraNova.CozyBeach.EditorTools
         {
             var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
             var r = new System.Random(seed);
-            Color c0 = Hex("3A3A16"), c1 = Hex("6A6A2C"), c2 = Hex("8A8642");
+            Color c0 = Hex("463E18"), c1 = Hex("7A6E2C"), c2 = Hex("9C8C46");
             int n = 170 + r.Next(30);
             for (int i = 0; i < n; i++)
             {
@@ -53,7 +53,7 @@ namespace SupraNova.CozyBeach.EditorTools
         {
             var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
             var r = new System.Random(seed);
-            Color c0 = Hex("2E5A16"), c1 = Hex("4E8E2A"), c2 = Hex("6EAA3C");
+            Color c0 = Hex("36621A"), c1 = Hex("5A9632"), c2 = Hex("80B048");
             int n = 90 + r.Next(30);
             for (int i = 0; i < n; i++)
             {
@@ -75,7 +75,7 @@ namespace SupraNova.CozyBeach.EditorTools
             var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
             var r = new System.Random(seed);
             Color c0 = Hex("2E5418"), c1 = Hex("4E8030"), straw = Hex("6E9A3A");
-            int n = 50 + r.Next(14);
+            int n = 72 + r.Next(16);
             for (int i = 0; i < n; i++)
             {
                 float a = (float)r.NextDouble() * Mathf.PI * 2f, rr = (float)r.NextDouble() * 0.06f;
@@ -83,7 +83,7 @@ namespace SupraNova.CozyBeach.EditorTools
                 float lean = Mathf.Lerp(3f, 34f, Mathf.Pow((float)r.NextDouble(), 1.2f)) * Mathf.Deg2Rad;   // upright vase, tips arch outward
                 Vector3 dir = (outward * Mathf.Sin(lean) + Vector3.up * Mathf.Cos(lean)).normalized;
                 Vector3 side = Vector3.Cross(Vector3.up, outward).normalized;
-                float len = Mathf.Lerp(0.45f, 0.75f, (float)r.NextDouble());
+                float len = Mathf.Lerp(0.55f, 0.92f, (float)r.NextDouble());
                 Color tip = Color.Lerp(c1, straw, (float)r.NextDouble());
                 AddBlade(v, t, col, outward * rr, dir, side, len, 0.035f, 0.28f, 5, c0, tip);
             }
