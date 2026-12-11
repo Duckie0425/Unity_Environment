@@ -165,12 +165,12 @@ namespace SupraNova.CozyBeach.EditorTools
         }
 
         /// <summary>Swaps the old procedural grass under root for the Sandcastle grass prefabs:
-        /// Dry Grass -> Blue Grama, Dune Grass -> Green Carpet, Spike Tuft -> Spiky Bunch.</summary>
+        /// Dry Grass -> Blue Grama, Ground Cover -> Green Carpet, Dune Grass / Spike Tuft -> Spiky Bunch.</summary>
         public static int ReplaceGrassWithPrefabs(Transform root)
         {
             if (root == null) return 0;
             var prefabs = GetGrassPrefabs();
-            var map = new Dictionary<string, string> { { "Dry Grass", "BlueGrama" }, { "Dune Grass", "GreenCarpet" }, { "Spike Tuft", "SpikyBunch" } };
+            var map = new Dictionary<string, string> { { "Dry Grass", "BlueGrama" }, { "Ground Cover", "GreenCarpet" }, { "Dune Grass", "SpikyBunch" }, { "Spike Tuft", "SpikyBunch" } };
             var old = new List<Transform>();
             foreach (var t in root.GetComponentsInChildren<Transform>(true)) if (map.ContainsKey(t.name)) old.Add(t);
             int n = 0;
@@ -182,7 +182,7 @@ namespace SupraNova.CozyBeach.EditorTools
                 Vector3 p = t.position; p.y = SandHeight(p.x, p.z);
                 inst.transform.position = p;
                 inst.transform.rotation = Quaternion.Euler(0f, Rnd(0f, 360f), 0f);
-                inst.transform.localScale = Vector3.one * Rnd(0.8f, 1.2f);
+                inst.transform.localScale = Vector3.one * (t.name == "Ground Cover" ? Rnd(1.1f, 1.6f) : Rnd(0.8f, 1.2f));
                 Object.DestroyImmediate(t.gameObject);
                 n++;
             }
