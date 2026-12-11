@@ -33,18 +33,18 @@ namespace SupraNova.CozyBeach.EditorTools
         {
             var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
             var r = new System.Random(seed);
-            Color c0 = Hex("4E4A1C"), c1 = Hex("8A7E34"), c2 = Hex("A89B55");
-            int n = 140 + r.Next(30);
+            Color c0 = Hex("3A3A16"), c1 = Hex("6A6A2C"), c2 = Hex("8A8642");
+            int n = 170 + r.Next(30);
             for (int i = 0; i < n; i++)
             {
-                float a = (float)r.NextDouble() * Mathf.PI * 2f, rr = (float)r.NextDouble() * 0.09f;
+                float a = (float)r.NextDouble() * Mathf.PI * 2f, rr = (float)r.NextDouble() * 0.14f;
                 Vector3 outward = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                float lean = Mathf.Lerp(4f, 34f, Mathf.Pow((float)r.NextDouble(), 1.3f)) * Mathf.Deg2Rad;   // vase: upright bunch, tips curve outward
+                float lean = Mathf.Lerp(6f, 40f, Mathf.Pow((float)r.NextDouble(), 1.2f)) * Mathf.Deg2Rad;   // vase: upright bunch, tips curve outward
                 Vector3 dir = (outward * Mathf.Sin(lean) + Vector3.up * Mathf.Cos(lean)).normalized;
                 Vector3 side = Vector3.Cross(Vector3.up, outward).normalized;
-                float len = Mathf.Lerp(0.36f, 0.62f, (float)r.NextDouble());
+                float len = Mathf.Lerp(0.45f, 0.75f, (float)r.NextDouble());
                 Color tip = Color.Lerp(c1, c2, (float)r.NextDouble());
-                AddBlade(v, t, col, outward * rr, dir, side, len, 0.03f, Mathf.Lerp(0.2f, 0.45f, (float)r.NextDouble()), 5, c0, tip);
+                AddBlade(v, t, col, outward * rr, dir, side, len, 0.04f, Mathf.Lerp(0.25f, 0.5f, (float)r.NextDouble()), 5, c0, tip);
             }
             return FoliageMesh(v, t, col, new Vector3(0f, 0.1f, 0f), new Vector3(1f, 0.5f, 1f), 0.5f, "BlueGrama" + seed);
         }
@@ -53,39 +53,39 @@ namespace SupraNova.CozyBeach.EditorTools
         {
             var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
             var r = new System.Random(seed);
-            Color c0 = Hex("3A5A16"), c1 = Hex("5E8A26"), c2 = Hex("7FA23A");
-            int n = 200 + r.Next(40);
+            Color c0 = Hex("2E5A16"), c1 = Hex("4E8E2A"), c2 = Hex("6EAA3C");
+            int n = 90 + r.Next(30);
             for (int i = 0; i < n; i++)
             {
-                float a = (float)r.NextDouble() * Mathf.PI * 2f, rr = Mathf.Sqrt((float)r.NextDouble()) * 0.26f;
+                float a = (float)r.NextDouble() * Mathf.PI * 2f, rr = Mathf.Sqrt((float)r.NextDouble()) * 0.16f;
                 Vector3 outward = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                float centre = 1f - rr / 0.26f;                                   // longer, more upright blades in the middle: a soft mound
-                float lean = Mathf.Lerp(55f, 8f, centre) * Mathf.Deg2Rad + ((float)r.NextDouble() - 0.5f) * 0.6f;   // dome: upright middle, outer blades lean out
+                float centre = 1f - rr / 0.16f;                                   // longer, more upright blades in the middle: a soft mound
+                float lean = Mathf.Lerp(70f, 30f, centre) * Mathf.Deg2Rad + ((float)r.NextDouble() - 0.5f) * 0.5f;   // low spreading fan of pointed blades
                 Vector3 dir = (outward * Mathf.Sin(lean) + Vector3.up * Mathf.Cos(lean)).normalized;
                 Vector3 side = Vector3.Cross(Vector3.up, outward).normalized;
-                float len = Mathf.Lerp(0.16f, 0.34f, centre) * Mathf.Lerp(0.8f, 1.2f, (float)r.NextDouble());
+                float len = Mathf.Lerp(0.26f, 0.4f, (float)r.NextDouble());
                 Color tip = Color.Lerp(c1, c2, (float)r.NextDouble());
-                AddBlade(v, t, col, outward * rr, dir, side, len, 0.05f, 0.3f, 3, c0, tip);
+                AddBlade(v, t, col, outward * rr, dir, side, len, 0.055f, 0.2f, 4, c0, tip);
             }
-            return FoliageMesh(v, t, col, new Vector3(0f, 0.02f, 0f), new Vector3(1f, 0.9f, 1f), 0.65f, "GreenCarpet" + seed);
+            return FoliageMesh(v, t, col, new Vector3(0f, -0.05f, 0f), new Vector3(1f, 0.7f, 1f), 0.5f, "GreenCarpet" + seed);
         }
 
         static Mesh MeshSpikyBunch(int seed)
         {
             var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
             var r = new System.Random(seed);
-            Color c0 = Hex("3E5218"), c1 = Hex("707833"), straw = Hex("B29D64");
-            int n = 30 + r.Next(10);
+            Color c0 = Hex("2E5418"), c1 = Hex("4E8030"), straw = Hex("6E9A3A");
+            int n = 50 + r.Next(14);
             for (int i = 0; i < n; i++)
             {
                 float a = (float)r.NextDouble() * Mathf.PI * 2f, rr = (float)r.NextDouble() * 0.06f;
                 Vector3 outward = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                float lean = Mathf.Lerp(8f, 52f, (float)r.NextDouble()) * Mathf.Deg2Rad;   // fan, blades arch outward
+                float lean = Mathf.Lerp(3f, 34f, Mathf.Pow((float)r.NextDouble(), 1.2f)) * Mathf.Deg2Rad;   // upright vase, tips arch outward
                 Vector3 dir = (outward * Mathf.Sin(lean) + Vector3.up * Mathf.Cos(lean)).normalized;
                 Vector3 side = Vector3.Cross(Vector3.up, outward).normalized;
-                float len = Mathf.Lerp(0.42f, 0.85f, (float)r.NextDouble());
-                Color tip = r.NextDouble() < 0.3 ? Color.Lerp(c1, straw, 0.7f) : Color.Lerp(c1, Hex("8E9C3C"), (float)r.NextDouble());
-                AddBlade(v, t, col, outward * rr, dir, side, len, 0.045f, 0.3f, 5, c0, tip);
+                float len = Mathf.Lerp(0.45f, 0.75f, (float)r.NextDouble());
+                Color tip = Color.Lerp(c1, straw, (float)r.NextDouble());
+                AddBlade(v, t, col, outward * rr, dir, side, len, 0.035f, 0.28f, 5, c0, tip);
             }
             return FoliageMesh(v, t, col, new Vector3(0f, -0.1f, 0f), new Vector3(1f, 0.45f, 1f), 0.4f, "SpikyBunch" + seed);
         }
@@ -201,7 +201,7 @@ namespace SupraNova.CozyBeach.EditorTools
                 var root = new GameObject(order[g] + " Patch").transform;
                 roots.Add(root);
                 float cx = -8.5f + g * 8.5f;
-                PaintGrassPatch(root, grasses[order[g]], new Vector3(cx, 0f, 2.2f), 2.6f, order[g] == "GreenCarpet" ? 70 : 55, scale[g]);
+                PaintGrassPatch(root, grasses[order[g]], new Vector3(cx, 0f, 2.2f), 2.6f, order[g] == "GreenCarpet" ? 32 : 45, scale[g]);
                 PaintGrassPatch(root, grasses[order[g]], new Vector3(cx + 1.8f, 0f, 4.2f), 1.3f, 18, scale[g]);
                 var line = new GameObject(order[g] + " Variants").transform;
                 roots.Add(line);
