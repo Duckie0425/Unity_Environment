@@ -146,6 +146,49 @@ namespace SupraNova.CozyBeach.EditorTools
             return result;
         }
 
+        /// <summary>The saved grass prefabs (builds them if any are missing).</summary>
+        public static Dictionary<string, List<GameObject>> GetGrassPrefabs()
+        {
+            var d = new Dictionary<string, List<GameObject>>();
+            foreach (var k in new[] { "BlueGrama", "GreenCarpet", "SpikyBunch" })
+            {
+                var list = new List<GameObject>();
+                for (int v = 0; v < 4; v++)
+                {
+                    var p = AssetDatabase.LoadAssetAtPath<GameObject>(VegDir + "/Grass_" + k + "_" + v + ".prefab");
+                    if (p == null) return BuildGrassPrefabs();
+                    list.Add(p);
+                }
+                d[k] = list;
+            }
+            return d;
+        }
+
+        /// <summary>Swaps the old procedural grass under root for the Sandcastle grass prefabs:
+        /// Dry Grass -> Blue Grama, Dune Grass -> Green Carpet, Spike Tuft -> Spiky Bunch.</summary>
+        public static int ReplaceGrassWithPrefabs(Transform root)
+        {
+            if (root == null) return 0;
+            var prefabs = GetGrassPrefabs();
+            var map = new Dictionary<string, string> { { "Dry Grass", "BlueGrama" }, { "Dune Grass", "GreenCarpet" }, { "Spike Tuft", "SpikyBunch" } };
+            var old = new List<Transform>();
+            foreach (var t in root.GetComponentsInChildren<Transform>(true)) if (map.ContainsKey(t.name)) old.Add(t);
+            int n = 0;
+            foreach (var t in old)
+            {
+                if (t == null) continue;
+                var list = prefabs[map[t.name]];
+                var inst = (GameObject)PrefabUtility.InstantiatePrefab(list[rng.Next(list.Count)], t.parent);
+                Vector3 p = t.position; p.y = SandHeight(p.x, p.z);
+                inst.transform.position = p;
+                inst.transform.rotation = Quaternion.Euler(0f, Rnd(0f, 360f), 0f);
+                inst.transform.localScale = Vector3.one * Rnd(0.8f, 1.2f);
+                Object.DestroyImmediate(t.gameObject);
+                n++;
+            }
+            return n;
+        }
+
         // paint a patch like Sandcastle's brush: a loose clump, denser in the middle, random scale / yaw
         static void PaintGrassPatch(Transform parent, List<GameObject> variants, Vector3 centre, float radius, int count, float scale)
         {
